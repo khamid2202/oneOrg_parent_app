@@ -87,7 +87,6 @@ class _WeekBarChartState extends State<WeekBarChart> {
               labelEvery: widget.labelEvery,
               selected: _selected,
               progress: t,
-              tooltipInk: context.c.ink,
               unit: widget.unit,
             ),
           ),
@@ -107,7 +106,6 @@ class _BarPainter extends CustomPainter {
     required this.labelEvery,
     required this.selected,
     required this.progress,
-    required this.tooltipInk,
     required this.unit,
   });
 
@@ -115,7 +113,7 @@ class _BarPainter extends CustomPainter {
 
   final List<double?> current, previous;
   final List<String> labels;
-  final Color ink, tooltipInk;
+  final Color ink;
   final int? todayIndex, selected;
   final int labelEvery;
   final double progress;
@@ -203,7 +201,8 @@ class _BarPainter extends CustomPainter {
       if (lines.length > 1) {
         final tp = TextPainter(
           text: TextSpan(
-            style: TextStyle(fontFamily: kFont, fontSize: 12, color: tooltipInk, height: 1.35),
+            // The box is white in both themes, so its text is always dark.
+            style: TextStyle(fontFamily: kFont, fontSize: 12, color: AppColors.light.ink, height: 1.35),
             children: [
               TextSpan(
                 text: lines.first,
