@@ -1,316 +1,33 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import 'theme.dart';
 
-/// Two weeks of daily averages on one 0–100 scale: this week as a solid line
-/// with a soft fill, last week dashed behind it. Drawn for a coloured
-/// background ([ink] is the line colour). Touch or drag to read a day.
-class WeekLineChart extends StatefulWidget {
-  const WeekLineChart({
-    super.key,
-    required this.current,
-    required this.previous,
-    required this.labels,
-    required this.ink,
-    this.todayIndex,
-    this.height = 150,
-    this.labelEvery = 1,
-  });
-
-  /// One value per day; null where there is no grade (or the day is ahead).
-  final List<double?> current, previous;
-  final List<String> labels;
-  final Color ink;
-  final int? todayIndex;
-  final double height;
-
-  /// With many days, label only every n-th (today and the last always).
-  final int labelEvery;
-
-  @override
-  State<WeekLineChart> createState() => _WeekLineChartState();
+void _text(
+  Canvas canvas,
+  String s,
+  Offset at,
+  double size,
+  Color color, {
+  double width = 40,
+  TextAlign align = TextAlign.left,
+  bool bold = false,
+}) {
+  final tp = TextPainter(
+    text: TextSpan(
+      text: s,
+      style: TextStyle(fontFamily: kFont, fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w500),
+    ),
+    textAlign: align,
+    textDirection: TextDirection.ltr,
+  )..layout(minWidth: width, maxWidth: width);
+  tp.paint(canvas, at);
 }
 
-class _WeekLineChartState extends State<WeekLineChart> {
-  int? _selected;
-
-  void _pick(Offset local, double width) {
-    final n = widget.labels.length;
-    if (n < 2) return;
-    final i = ((local.dx - _LinePainter.left) / (width - _LinePainter.left - _LinePainter.right) * (n - 1))
-        .round()
-        .clamp(0, n - 1);
-    if (i != _selected) setState(() => _selected = i);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, box) => GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (d) => _pick(d.localPosition, box.maxWidth),
-        onHorizontalDragStart: (d) => _pick(d.localPosition, box.maxWidth),
-        onHorizontalDragUpdate: (d) => _pick(d.localPosition, box.maxWidth),
-        onHorizontalDragEnd: (_) => setState(() => _selected = null),
-        onTapUp: (_) => Future.delayed(const Duration(seconds: 2), () {
-          if (mounted) setState(() => _selected = null);
-        }),
-        child: TweenAnimationBuilder<double>(
-          // Draws itself in from the left whenever it is first shown.
-          tween: Tween(begin: 0, end: 1),
-          duration: const Duration(milliseconds: 900),
-          curve: Curves.easeOutCubic,
-          builder: (context, t, _) => CustomPaint(
-            size: Size(box.maxWidth, widget.height),
-            painter: _LinePainter(
-              current: widget.current,
-              previous: widget.previous,
-              labels: widget.labels,
-              ink: widget.ink,
-              todayIndex: widget.todayIndex,
-              labelEvery: widget.labelEvery,
-              selected: _selected,
-              progress: t,
-              tooltipInk: context.c.ink,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LinePainter extends CustomPainter {
-  _LinePainter({
-    required this.current,
-    required this.previous,
-    required this.labels,
-    required this.ink,
-    required this.todayIndex,
-    required this.labelEvery,
-    required this.selected,
-    required this.progress,
-    required this.tooltipInk,
-  });
-
-  static const left = 26.0, right = 8.0, top = 10.0, bottom = 22.0;
-
-  final List<double?> current, previous;
-  final List<String> labels;
-  final Color ink, tooltipInk;
-  final int? todayIndex, selected;
-  final int labelEvery;
-  final double progress;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final n = labels.length;
-    final w = size.width - left - right;
-    final h = size.height - top - bottom;
-    final values = [...current, ...previous].whereType<double>();
-    // Scores sit high; start the scale near the lowest one so changes show.
-    // Never above 50, so a run of 100s still sits on a readable scale.
-    final lo = values.isEmpty
-        ? 0.0
-        : math.min(50.0, math.max(0.0, ((values.reduce(math.min) - 5) / 10).floor() * 10.0));
-    const hi = 100.0;
-    double x(int i) => left + (n == 1 ? w / 2 : w * i / (n - 1));
-    double y(double v) => top + h * (1 - (v - lo) / (hi - lo));
-
-    // Recessive grid: three hairlines with their values.
-    final grid = Paint()
-      ..color = ink.withValues(alpha: 0.14)
-      ..strokeWidth = 1;
-    for (final v in [lo, (lo + hi) / 2, hi]) {
-      canvas.drawLine(Offset(left, y(v)), Offset(size.width - right, y(v)), grid);
-      _text(
-        canvas,
-        v.round().toString(),
-        Offset(0, y(v) - 6),
-        10,
-        ink.withValues(alpha: 0.6),
-        width: left - 6,
-        align: TextAlign.right,
-      );
-    }
-    for (var i = 0; i < n; i++) {
-      final today = i == todayIndex;
-      if (i % labelEvery != 0 && !today && i != n - 1) continue;
-      _text(
-        canvas,
-        labels[i],
-        Offset(x(i) - 16, size.height - 15),
-        11,
-        ink.withValues(alpha: today ? 1 : 0.65),
-        width: 32,
-        align: TextAlign.center,
-        bold: today,
-      );
-    }
-
-    // Reveal left to right.
-    canvas.save();
-    canvas.clipRect(Rect.fromLTWH(0, 0, left + w * progress + 6, size.height));
-
-    // Last week: dashed, quieter.
-    final prev = Paint()
-      ..color = ink.withValues(alpha: 0.5)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    for (final seg in _segments(previous, x, y)) {
-      _dashed(canvas, seg, prev);
-    }
-
-    // This week: area, then the line, then the points.
-    for (final seg in _segments(current, x, y)) {
-      if (seg.length > 1) {
-        final area = Path()..moveTo(seg.first.dx, top + h);
-        for (final p in seg) {
-          area.lineTo(p.dx, p.dy);
-        }
-        area.lineTo(seg.last.dx, top + h);
-        canvas.drawPath(
-          area,
-          Paint()
-            ..shader = ui.Gradient.linear(Offset(0, top), Offset(0, top + h), [
-              ink.withValues(alpha: 0.32),
-              ink.withValues(alpha: 0),
-            ]),
-        );
-      }
-      canvas.drawPath(
-        _smooth(seg),
-        Paint()
-          ..color = ink
-          ..strokeWidth = 2.5
-          ..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      );
-    }
-    for (var i = 0; i < n; i++) {
-      final v = current[i];
-      if (v == null) continue;
-      final big = i == selected || (selected == null && i == _lastIndex(current));
-      canvas.drawCircle(Offset(x(i), y(v)), big ? 6 : (n > 10 ? 2.5 : 4), Paint()..color = ink);
-      canvas.drawCircle(Offset(x(i), y(v)), big ? 3 : (n > 10 ? 1.2 : 2), Paint()..color = const Color(0xFF6D28D9));
-    }
-    canvas.restore();
-
-    // Touch: a guide and the two values.
-    final s = selected;
-    if (s != null && progress == 1) {
-      canvas.drawLine(Offset(x(s), top), Offset(x(s), top + h), Paint()..color = ink.withValues(alpha: 0.35));
-      final now = current[s], before = previous[s];
-      final lines = [labels[s], if (now != null) '● ${now.round()}', if (before != null) '┄ ${before.round()}'];
-      if (lines.length > 1) {
-        final tp = TextPainter(
-          text: TextSpan(
-            style: TextStyle(fontSize: 12, color: tooltipInk, height: 1.35),
-            children: [
-              TextSpan(
-                text: lines.first,
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              for (final l in lines.skip(1)) TextSpan(text: '\n$l'),
-            ],
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        final bw = tp.width + 16, bh = tp.height + 10;
-        var bx = x(s) + 8;
-        if (bx + bw > size.width) bx = x(s) - 8 - bw;
-        final r = RRect.fromRectAndRadius(Rect.fromLTWH(bx, top, bw, bh), const Radius.circular(8));
-        canvas.drawRRect(r.shift(const Offset(0, 2)), Paint()..color = Colors.black.withValues(alpha: 0.12));
-        canvas.drawRRect(r, Paint()..color = Colors.white);
-        tp.paint(canvas, Offset(bx + 8, top + 5));
-      }
-    }
-  }
-
-  static int? _lastIndex(List<double?> list) {
-    for (var i = list.length - 1; i >= 0; i--) {
-      if (list[i] != null) return i;
-    }
-    return null;
-  }
-
-  /// Runs of consecutive days that have a value; a gap breaks the line.
-  static List<List<Offset>> _segments(List<double?> v, double Function(int) x, double Function(double) y) {
-    final out = <List<Offset>>[];
-    var run = <Offset>[];
-    for (var i = 0; i < v.length; i++) {
-      final value = v[i];
-      if (value == null) {
-        if (run.isNotEmpty) out.add(run);
-        run = [];
-      } else {
-        run.add(Offset(x(i), y(value)));
-      }
-    }
-    if (run.isNotEmpty) out.add(run);
-    return out;
-  }
-
-  /// A gentle curve through the points (monotone enough for five days).
-  static Path _smooth(List<Offset> p) {
-    final path = Path()..moveTo(p.first.dx, p.first.dy);
-    for (var i = 1; i < p.length; i++) {
-      final a = p[i - 1], b = p[i];
-      final mx = (a.dx + b.dx) / 2;
-      path.cubicTo(mx, a.dy, mx, b.dy, b.dx, b.dy);
-    }
-    return path;
-  }
-
-  static void _dashed(Canvas canvas, List<Offset> seg, Paint paint) {
-    if (seg.length == 1) {
-      canvas.drawCircle(seg.first, 2.5, Paint()..color = paint.color);
-      return;
-    }
-    for (final metric in _smooth(seg).computeMetrics()) {
-      for (var d = 0.0; d < metric.length; d += 9) {
-        canvas.drawPath(metric.extractPath(d, math.min(d + 5, metric.length)), paint);
-      }
-    }
-  }
-
-  static void _text(
-    Canvas canvas,
-    String s,
-    Offset at,
-    double size,
-    Color color, {
-    double width = 40,
-    TextAlign align = TextAlign.left,
-    bool bold = false,
-  }) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: s,
-        style: TextStyle(fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w500),
-      ),
-      textAlign: align,
-      textDirection: TextDirection.ltr,
-    )..layout(minWidth: width, maxWidth: width);
-    tp.paint(canvas, at);
-  }
-
-  @override
-  bool shouldRepaint(_LinePainter old) =>
-      old.progress != progress ||
-      old.selected != selected ||
-      old.current != current ||
-      old.previous != previous ||
-      old.ink != ink;
-}
-
-/// The same two periods as [WeekLineChart], as paired columns: the period
-/// before pale on the left, this one solid on the right, on a 0–100 scale.
+/// Two periods of daily values as paired columns: the period before pale on
+/// the left, this one solid on the right, always on a 0–100 scale.
 /// Tap a day to read both values.
 class WeekBarChart extends StatefulWidget {
   const WeekBarChart({
@@ -370,7 +87,6 @@ class _WeekBarChartState extends State<WeekBarChart> {
               labelEvery: widget.labelEvery,
               selected: _selected,
               progress: t,
-              tooltipInk: context.c.ink,
               unit: widget.unit,
             ),
           ),
@@ -390,7 +106,6 @@ class _BarPainter extends CustomPainter {
     required this.labelEvery,
     required this.selected,
     required this.progress,
-    required this.tooltipInk,
     required this.unit,
   });
 
@@ -398,7 +113,7 @@ class _BarPainter extends CustomPainter {
 
   final List<double?> current, previous;
   final List<String> labels;
-  final Color ink, tooltipInk;
+  final Color ink;
   final int? todayIndex, selected;
   final int labelEvery;
   final double progress;
@@ -419,7 +134,7 @@ class _BarPainter extends CustomPainter {
       ..strokeWidth = 1;
     for (final v in [0.0, 50.0, 100.0]) {
       canvas.drawLine(Offset(left, y(v)), Offset(size.width - right, y(v)), grid);
-      _LinePainter._text(
+      _text(
         canvas,
         v.round().toString(),
         Offset(0, y(v) - 6),
@@ -463,7 +178,7 @@ class _BarPainter extends CustomPainter {
 
       final today = i == todayIndex;
       if (i % labelEvery != 0 && !today && i != n - 1) continue;
-      _LinePainter._text(
+      _text(
         canvas,
         labels[i],
         Offset(cx - 16, size.height - 15),
@@ -486,7 +201,8 @@ class _BarPainter extends CustomPainter {
       if (lines.length > 1) {
         final tp = TextPainter(
           text: TextSpan(
-            style: TextStyle(fontSize: 12, color: tooltipInk, height: 1.35),
+            // The box is white in both themes, so its text is always dark.
+            style: TextStyle(fontFamily: kFont, fontSize: 12, color: AppColors.light.ink, height: 1.35),
             children: [
               TextSpan(
                 text: lines.first,
@@ -540,7 +256,8 @@ class SubjectCompareBars extends StatelessWidget {
               child: Row(
                 children: [
                   SizedBox(
-                    width: 96,
+                    // Grows with the phone's text size, so names don't break.
+                    width: MediaQuery.textScalerOf(context).scale(96),
                     child: Text(
                       r.name,
                       maxLines: 2,
@@ -555,7 +272,7 @@ class SubjectCompareBars extends StatelessWidget {
                       children: [
                         _Bar(value: r.now, color: c.accent, delay: i * 70),
                         const SizedBox(height: 3),
-                        _Bar(value: r.before, color: c.line, delay: i * 70, thin: true),
+                        _Bar(value: r.before, color: c.accent.withValues(alpha: 0.38), delay: i * 70, thin: true),
                       ],
                     ),
                   ),
@@ -613,10 +330,13 @@ class _Bar extends StatelessWidget {
 
 /// "▲ 6" in green, "▼ 3" in red, "=" when level; nothing without both weeks.
 class DeltaText extends StatelessWidget {
-  const DeltaText({super.key, required this.now, required this.before, this.align = TextAlign.left, this.suffix = ''});
+  const DeltaText({super.key, required this.now, required this.before, this.align = TextAlign.left, this.suffix = '', this.level = '='});
   final double? now, before;
   final TextAlign align;
   final String suffix;
+
+  /// Shown when nothing changed.
+  final String level;
 
   @override
   Widget build(BuildContext context) {
@@ -625,7 +345,7 @@ class DeltaText extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final up = dark ? const Color(0xFF34D399) : const Color(0xFF059669);
     final down = dark ? const Color(0xFFFB7185) : const Color(0xFFE11D48);
-    final text = d == 0 ? '=' : '${d > 0 ? '▲' : '▼'} ${d.abs()}$suffix';
+    final text = d == 0 ? level : '${d > 0 ? '▲' : '▼'} ${d.abs()}$suffix';
     return Text(
       text,
       textAlign: align,
@@ -638,8 +358,8 @@ class DeltaText extends StatelessWidget {
   }
 }
 
-/// A gradient headline card: a big number, its change against the period
-/// before, and a [WeekLineChart] of both periods underneath.
+/// The filled headline card: a big number, its change against the period
+/// before, and a [WeekBarChart] of both periods underneath.
 class HeroChartCard extends StatelessWidget {
   const HeroChartCard({
     super.key,
@@ -659,12 +379,9 @@ class HeroChartCard extends StatelessWidget {
     this.todayIndex,
     this.labelEvery = 1,
     this.changeSuffix = '',
-    this.bars = false,
     this.onTap,
   });
 
-  /// Paired columns instead of lines.
-  final bool bars;
   final String title, unit, currentLabel, previousLabel, changeLabel, changeSuffix;
   final double? value, before;
   final bool loading;
@@ -678,22 +395,12 @@ class HeroChartCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const white = Colors.white;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final cur = current, prev = previous;
     return Material(
       borderRadius: BorderRadius.circular(22),
       clipBehavior: Clip.antiAlias,
-      child: Ink(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: dark
-                ? const [Color(0xFF5B21B6), Color(0xFF3730A3)]
-                : const [Color(0xFF8B5CF6), Color(0xFF6D28D9), Color(0xFF4F46E5)],
-          ),
-        ),
-        child: InkWell(
+      color: kHeroFill,
+      child: InkWell(
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
@@ -770,7 +477,7 @@ class HeroChartCard extends StatelessWidget {
                     child: Text(note!, style: TextStyle(fontSize: 12, color: white.withValues(alpha: 0.8))),
                   ),
                 const SizedBox(height: 10),
-                if (cur != null && prev != null && bars)
+                if (cur != null && prev != null)
                   WeekBarChart(
                     current: cur,
                     previous: prev,
@@ -780,15 +487,6 @@ class HeroChartCard extends StatelessWidget {
                     ink: white,
                     unit: unit == '%' ? '%' : '',
                   )
-                else if (cur != null && prev != null)
-                  WeekLineChart(
-                    current: cur,
-                    previous: prev,
-                    labels: labels,
-                    todayIndex: todayIndex,
-                    labelEvery: labelEvery,
-                    ink: white,
-                  )
                 else
                   const SizedBox(height: 150),
                 const SizedBox(height: 6),
@@ -796,15 +494,14 @@ class HeroChartCard extends StatelessWidget {
                   spacing: 16,
                   runSpacing: 4,
                   children: [
-                    _Legend(dashed: false, label: currentLabel, square: bars),
-                    _Legend(dashed: true, label: previousLabel, square: bars),
+                    _Legend(label: currentLabel),
+                    _Legend(label: previousLabel, pale: true),
                   ],
                 ),
               ],
             ),
           ),
         ),
-      ),
     );
   }
 }
@@ -824,11 +521,11 @@ class _ChangePill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: d >= 0 ? const Color(0xFF059669) : const Color(0xFFE11D48)),
+          Icon(icon, size: 16, color: d == 0 ? const Color(0xFF6E6A82) : (d > 0 ? const Color(0xFF059669) : const Color(0xFFE11D48))),
           const SizedBox(width: 4),
           Flexible(
             child: Text(
-              '${d > 0 ? '+' : ''}$d$suffix $label',
+              d == 0 ? context.t('dash.same') : '${d > 0 ? '+' : ''}$d$suffix $label',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1E1B2E)),
@@ -841,43 +538,28 @@ class _ChangePill extends StatelessWidget {
 }
 
 class _Legend extends StatelessWidget {
-  const _Legend({required this.dashed, required this.label, this.square = false});
-  final bool dashed, square;
+  const _Legend({required this.label, this.pale = false});
+  final bool pale;
   final String label;
   @override
-  Widget build(BuildContext context) {
-    final color = Colors.white.withValues(alpha: dashed ? 0.6 : 1);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (square)
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: dashed ? 0.38 : 1),
-              borderRadius: BorderRadius.circular(3),
-            ),
-          )
-        else if (dashed)
-          for (var i = 0; i < 3; i++) ...[
-            Container(width: 4, height: 2, color: color),
-            if (i < 2) const SizedBox(width: 2),
-          ]
-        else
-          Container(
-            width: 16,
-            height: 3,
-            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
-          ),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: color),
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: pale ? 0.38 : 1),
+          borderRadius: BorderRadius.circular(3),
         ),
-      ],
-    );
-  }
+      ),
+      const SizedBox(width: 6),
+      Text(
+        label,
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Colors.white.withValues(alpha: pale ? 0.8 : 1)),
+      ),
+    ],
+  );
 }
 
 /// One column per day, split by attendance status (bottom to top in

@@ -16,6 +16,20 @@ class Snap<T> {
   final Future<void> Function() reload;
 }
 
+/// Whether the bottom-bar tab around a [Query] is the one shown. All tabs stay
+/// in memory, so a tab reloads each time it is shown again.
+class TabShown extends InheritedWidget {
+  const TabShown({super.key, required this.shown, required super.child});
+  final bool shown;
+
+  /// True outside the tabs (pushed pages are always shown).
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TabShown>()?.shown ?? true;
+
+  @override
+  bool updateShouldNotify(TabShown old) => old.shown != shown;
+}
+
 /// Loads [load] under [cacheKey] (null waits) and rebuilds with a [Snap].
 /// The last answer for the key shows at once while it refreshes.
 class Query<T> extends StatefulWidget {
@@ -33,13 +47,35 @@ class _QueryState<T> extends State<Query<T>> {
   Object? _error;
   bool _running = false;
   String? _key;
+  bool? _shown;
 
-  QueryCache get _cache => context.read<QueryCache>();
+  late final QueryCache _cache = context.read<QueryCache>();
 
   @override
   void initState() {
     super.initState();
+    _cache.stale.addListener(_onStale);
     WidgetsBinding.instance.addPostFrameCallback((_) => _reload());
+  }
+
+  @override
+  void dispose() {
+    _cache.stale.removeListener(_onStale);
+    super.dispose();
+  }
+
+  /// A hidden tab waits: it reloads when it is shown.
+  void _onStale() {
+    if (_shown ?? true) _reload();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shown = TabShown.of(context);
+    final again = _shown == false && shown;
+    _shown = shown;
+    if (again) WidgetsBinding.instance.addPostFrameCallback((_) => _reload());
   }
 
   @override

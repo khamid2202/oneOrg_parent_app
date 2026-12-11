@@ -17,6 +17,7 @@ class Storage {
   static const language = 'language';
   static const theme = 'theme';
   static const pushMuted = 'push_muted';
+  static const updateSnoozed = 'update_snoozed';
 
   static Future<Storage> open() async {
     final storage = Storage._(await SharedPreferences.getInstance());

@@ -65,7 +65,42 @@ lib/
   widgets/   theme, shared building blocks, Query (cached loading)
 ```
 
-## Release build (Google Play)
+## Automatic release (Google Play)
+
+Every push to `main` runs `.github/workflows/android-release.yml`: it tests the
+app, builds it and uploads it to **closed testing** (track `alpha`), where
+every tester gets it after any Google review. Check it on a phone, then
+press **Promote release** in Play Console to send it to parents. Changes only to
+docs or `ios/` do not start it.
+
+The build number is set for you (100 + the run number), so do not upload a build
+by hand with a number of 100 or more. Still raise the version name (`1.1.0`) in
+`pubspec.yaml` and `kAppVersion` when the version should read differently.
+
+### One-time setup
+
+1. **Google Cloud:** in a project, enable the *Google Play Android Developer
+   API*, create a service account (no project roles needed) and download a JSON
+   key for it.
+2. **Play Console → Users and permissions:** invite the service account's email
+   with access to this app only, and the permission to release to testing
+   tracks. Leave production release off.
+3. **Play Console → Closed testing:** check the track. The standard one is
+   `alpha` to Google; if you created your own, put its name in `track:` in the
+   workflow.
+4. **GitHub secrets:** from this folder, after `gh auth login`:
+
+   ```bash
+   tool/set_release_secrets.sh path/to/the-key.json
+   ```
+
+   Then delete the downloaded JSON key, or keep it in the password manager.
+   **Never commit it: this repository is public.**
+
+Do this before the workflow reaches `main`; without the secrets it stops with an
+error and uploads nothing.
+
+## Release build by hand
 
 ```bash
 flutter build appbundle --release

@@ -8,7 +8,9 @@ import '../l10n/l10n.dart';
 import '../state/children.dart';
 import '../state/push.dart';
 import '../state/query_cache.dart';
+import '../util/dates.dart';
 import '../widgets/common.dart';
+import '../widgets/query.dart';
 import '../widgets/states.dart';
 import '../widgets/theme.dart';
 import 'attendance_screen.dart';
@@ -74,6 +76,9 @@ class _ShellState extends State<Shell> {
   int _tab = 0;
 
   late final Push _push = context.read<Push>();
+  late final Unread _unread = context.read<Unread>();
+  late final AppLifecycleListener _lifecycle;
+  int _lastUnread = 0;
 
   @override
   void initState() {
@@ -81,6 +86,9 @@ class _ShellState extends State<Shell> {
     final children = context.read<Children>();
     _push.onMessage = _onPush;
     Shell.tabRequest.addListener(_onTabRequest);
+    _unread.addListener(_onUnread);
+    _lastUnread = _unread.count;
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
     children.load().then((_) {
       if (!mounted) return;
       context.read<Unread>().start(children.list);
@@ -94,10 +102,28 @@ class _ShellState extends State<Shell> {
   @override
   void dispose() {
     Shell.tabRequest.removeListener(_onTabRequest);
+    _unread.removeListener(_onUnread);
+    _lifecycle.dispose();
     _push
       ..onOpen = null
       ..onMessage = null;
     super.dispose();
+  }
+
+  /// Back from the background, maybe hours or a day later.
+  void _onResume() {
+    if (!mounted) return;
+    context.read<QueryCache>().refresh();
+    _unread.refresh(context.read<Children>().list);
+    // Rebuilds the tabs if the day changed.
+    setState(() {});
+  }
+
+  /// New notifications mean new grades, attendance… also without push.
+  void _onUnread() {
+    final more = _unread.count > _lastUnread;
+    _lastUnread = _unread.count;
+    if (more && mounted) context.read<QueryCache>().refresh();
   }
 
   void _onTabRequest() {
@@ -106,6 +132,8 @@ class _ShellState extends State<Shell> {
     Shell.tabRequest.value = null;
     Navigator.of(context).popUntil((r) => r.isFirst);
     _goTo(tab);
+    // The tab may be the one already open underneath.
+    context.read<QueryCache>().refresh();
   }
 
   /// A push was tapped: switch to that child and show their notifications.
@@ -128,7 +156,9 @@ class _ShellState extends State<Shell> {
     final children = context.read<Children>().list;
     context.read<Unread>().refresh(children);
     // The inbox holds every child's notifications, so any push makes it stale.
-    context.read<QueryCache>().remove(NotificationsScreen.cacheKey);
+    context.read<QueryCache>()
+      ..remove(NotificationsScreen.cacheKey)
+      ..refresh();
   }
 
   void _goTo(int tab) => setState(() => _tab = tab);
@@ -140,7 +170,7 @@ class _ShellState extends State<Shell> {
 
     Widget body;
     if (children.loading) {
-      body = const LoadingState();
+      body = const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: LoadingState());
     } else if (children.error != null && children.list.isEmpty) {
       body = ErrorState(error: children.error, onRetry: children.load);
     } else if (child == null) {
@@ -149,14 +179,19 @@ class _ShellState extends State<Shell> {
         icon: Icons.family_restroom,
       );
     } else {
+      final pages = [
+        HomeScreen(onOpen: _goTo),
+        const ScheduleScreen(),
+        const GradesScreen(),
+        const AttendanceScreen(),
+        const SettingsScreen(inTab: true),
+      ];
       body = IndexedStack(
+        // A new day starts the tabs afresh: their date ranges follow today.
+        key: ValueKey(today()),
         index: _tab,
         children: [
-          HomeScreen(onOpen: _goTo),
-          const ScheduleScreen(),
-          const GradesScreen(),
-          const AttendanceScreen(),
-          const SettingsScreen(inTab: true),
+          for (final (i, page) in pages.indexed) TabShown(shown: i == _tab, child: page),
         ],
       );
     }
@@ -165,7 +200,7 @@ class _ShellState extends State<Shell> {
       (Icons.home_outlined, Icons.home, 'nav.home'),
       (Icons.calendar_month_outlined, Icons.calendar_month, 'nav.schedule'),
       (Icons.star_outline, Icons.star, 'nav.grades'),
-      (Icons.event_available_outlined, Icons.event_available, 'nav.attendance'),
+      (Icons.event_available_outlined, Icons.event_available, 'nav.attendanceTab'),
       (Icons.settings_outlined, Icons.settings, 'nav.settings'),
     ];
 
@@ -187,17 +222,21 @@ class _ShellState extends State<Shell> {
           ),
         ),
         body: body,
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _tab,
-          onDestinationSelected: _goTo,
-          destinations: [
-            for (final (icon, selected, key) in tabs)
-              NavigationDestination(
-                icon: Icon(icon),
-                selectedIcon: Icon(selected),
-                label: context.t(key),
-              ),
-          ],
+        // Five labels in one row: large text would break the words apart.
+        bottomNavigationBar: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1,
+          child: NavigationBar(
+            selectedIndex: _tab,
+            onDestinationSelected: _goTo,
+            destinations: [
+              for (final (icon, selected, key) in tabs)
+                NavigationDestination(
+                  icon: Icon(icon),
+                  selectedIcon: Icon(selected),
+                  label: context.t(key),
+                ),
+            ],
+          ),
         ),
       ),
     );

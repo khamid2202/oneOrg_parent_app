@@ -4,7 +4,18 @@ import '../l10n/l10n.dart';
 import '../util/dates.dart';
 import 'theme.dart';
 
-/// A rounded bordered box, the app's card.
+/// The title at the top of a tab: the same on every tab.
+class PageTitle extends StatelessWidget {
+  const PageTitle(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Semantics(
+        header: true,
+        child: Text(text, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.2)),
+      );
+}
+
+/// A rounded box, the app's card. It stands out by its fill, not a border.
 class Panel extends StatelessWidget {
   const Panel({super.key, required this.child, this.padding = EdgeInsets.zero});
   final Widget child;
@@ -16,7 +27,6 @@ class Panel extends StatelessWidget {
         decoration: BoxDecoration(
           color: context.c.surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: context.c.line),
         ),
         child: child,
       );
@@ -100,8 +110,8 @@ class Pill extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     return Material(
-      color: selected ? c.accentSoft : c.surface,
-      shape: StadiumBorder(side: BorderSide(color: selected ? c.accent : c.line)),
+      color: selected ? c.accent : c.surface,
+      shape: const StadiumBorder(),
       child: InkWell(
         customBorder: const StadiumBorder(),
         onTap: onTap,
@@ -115,7 +125,7 @@ class Pill extends StatelessWidget {
                   style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
-                      color: selected ? c.accentInk : c.muted)),
+                      color: selected ? Theme.of(context).colorScheme.onPrimary : c.muted)),
             ],
           ),
         ),
@@ -188,6 +198,26 @@ Color scoreColor(BuildContext context, num? score) {
   if (score >= 70) return dark ? const Color(0xFF34D399) : const Color(0xFF059669);
   if (score >= 40) return dark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
   return dark ? const Color(0xFFFB7185) : const Color(0xFFE11D48);
+}
+
+/// A lesson the child was not at: its 0 means "missed", not "did badly".
+bool isMissed(Object? attendanceStatus, num? score) =>
+    (attendanceStatus == 'absent' || attendanceStatus == 'excused') && (score ?? 0) == 0;
+
+/// A score out of 100 in its colour; grey for the 0 of a missed lesson.
+class ScoreText extends StatelessWidget {
+  const ScoreText({super.key, required this.score, this.missed = false});
+  final num? score;
+  final bool missed;
+  @override
+  Widget build(BuildContext context) => Text(
+        fmtNum(score),
+        style: TextStyle(
+          fontSize: 18,
+          fontWeight: missed ? FontWeight.w500 : FontWeight.w700,
+          color: missed ? context.c.muted : scoreColor(context, score),
+        ),
+      );
 }
 
 /// "‹ November 2026 ›"

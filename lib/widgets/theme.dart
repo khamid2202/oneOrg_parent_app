@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 
+const kFont = 'Onest';
+
 const kAccent = Color(0xFF7C3AED);
+
+/// The one filled card a screen leads with; white text on it in both themes.
+const kHeroFill = Color(0xFF5B21B6);
 
 /// Extra colours the screens use beside the Material scheme.
 class AppColors extends ThemeExtension<AppColors> {
@@ -19,14 +24,14 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color page, surface, sunken, line, ink, muted, accent, accentSoft, accentInk;
 
   static const light = AppColors(
-    page: Color(0xFFFAF9FF),
+    page: Color(0xFFF4F2FA),
     surface: Colors.white,
-    sunken: Color(0xFFF4F3FA),
+    sunken: Color(0xFFF1EFF8),
     line: Color(0xFFE5E3F0),
     ink: Color(0xFF1E1B2E),
     muted: Color(0xFF6E6A82),
     accent: kAccent,
-    accentSoft: Color(0xFFF5F3FF),
+    accentSoft: Color(0xFFEAE3FD),
     accentInk: Color(0xFF6D28D9),
   );
 
@@ -59,6 +64,7 @@ ThemeData buildTheme(Brightness brightness) {
     seedColor: kAccent,
     brightness: brightness,
     primary: colors.accent,
+    onPrimary: brightness == Brightness.dark ? const Color(0xFF0F172A) : Colors.white,
     surface: colors.surface,
   );
   final border = OutlineInputBorder(
@@ -67,6 +73,7 @@ ThemeData buildTheme(Brightness brightness) {
   );
   return ThemeData(
     useMaterial3: true,
+    fontFamily: kFont,
     colorScheme: scheme,
     scaffoldBackgroundColor: colors.page,
     extensions: [colors],
@@ -111,6 +118,8 @@ ThemeData buildTheme(Brightness brightness) {
       height: 64,
       labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
             fontSize: 11,
+            // Long Russian labels need the room.
+            letterSpacing: -0.2,
             fontWeight: FontWeight.w500,
             color: states.contains(WidgetState.selected) ? colors.accent : colors.muted,
           )),
