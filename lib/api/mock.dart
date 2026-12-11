@@ -245,7 +245,7 @@ Map<String, dynamic>? _route(String method, String url, Map<String, dynamic> q, 
   }
   if (url == '/parent/ranking') {
     final all = _ranked([
-      for (var i = 0; i < _classmates.length; i++) {'person_id': 500 + i, 'full_name': _classmates[i], 'total_points': 31 - i * 6},
+      for (var i = 0; i < _classmates.length; i++) {'person_id': 500 + i, 'la_id': 'DIS26010$i', 'full_name': _classmates[i], 'total_points': 31 - i * 6},
       {'person_id': personId, 'full_name': me?['full_name'], 'total_points': 22, 'is_current_student': true},
     ], 'total_points');
     final mine = all.firstWhere((r) => r['is_current_student'] == true);
@@ -258,7 +258,7 @@ Map<String, dynamic>? _route(String method, String url, Map<String, dynamic> q, 
   if (url == '/parent/exams/ranking') {
     final exam = _examList.firstWhere((e) => '${e['id']}' == '${q['exam_id']}');
     final all = _ranked([
-      for (var i = 0; i < _classmates.length; i++) {'exam_result_id': 700 + i, 'full_name': _classmates[i], 'score': 95 - i * 8},
+      for (var i = 0; i < _classmates.length; i++) {'exam_result_id': 700 + i, 'la_id': 'DIS26010$i', 'full_name': _classmates[i], 'score': 95 - i * 8},
       {'exam_result_id': 799, 'full_name': me?['full_name'], 'score': exam['current_score'], 'is_current_student': true},
     ], 'score');
     return {

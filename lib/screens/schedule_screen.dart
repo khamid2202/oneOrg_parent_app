@@ -62,10 +62,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           final average = asNum(((gradesQ.data?['meta'] as Map?)?['summary'] as Map?)?['average_score']);
 
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
             children: [
-              Text(context.t('schedule.heading'),
-                  style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, height: 1.1)),
+              PageTitle(context.t('schedule.heading')),
               const SizedBox(height: 10),
               Row(
                 children: [
@@ -154,7 +153,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                       for (final (i, l) in lessons.indexed)
                         _TimelineRow(
                           lesson: l,
-                          score: l['lesson_type'] == 'text' ? null : scores['${l['subject']}']?.removeAt(0),
+                          grade: l['lesson_type'] == 'text' ? null : _take(scores['${l['subject']}']),
                           first: i == 0,
                           last: i == lessons.length - 1,
                         ),
@@ -171,14 +170,17 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
   /// The day's scores per subject, in lesson order. Grades carry no time, so a
   /// subject taught twice that day gets its scores oldest first.
-  static Map<String, List<num?>> _scoresFor(String day, List<Json> grades) {
-    final out = <String, List<num?>>{};
+  static Map<String, List<Json>> _scoresFor(String day, List<Json> grades) {
+    final out = <String, List<Json>>{};
     for (final g in grades.reversed) {
-      if (g['date'] != day) continue;
-      (out['${g['subject']}'] ??= []).add(asNum(g['score']));
+      if (dayOf(g['date']) != day) continue;
+      (out['${g['subject']}'] ??= []).add(g);
     }
     return out;
   }
+
+  /// The next grade of a subject; null when it has more lessons than grades.
+  static Json? _take(List<Json>? grades) => grades == null || grades.isEmpty ? null : grades.removeAt(0);
 
   static bool _covers(Json e, DateTime day) {
     final start = DateTime.tryParse('${e['start_date']}'.split('T').first);
@@ -208,7 +210,7 @@ class _DayChip extends StatelessWidget {
     final c = context.c;
     final f = Fmt(context.lang);
     final sunday = date.weekday == DateTime.sunday;
-    final fg = selected ? Colors.white : (sunday ? c.muted : c.ink);
+    final fg = selected ? Theme.of(context).colorScheme.onPrimary : (sunday ? c.muted : c.ink);
     return Material(
       color: selected ? c.accent : c.surface,
       borderRadius: BorderRadius.circular(14),
@@ -219,11 +221,11 @@ class _DayChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 9),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: selected ? c.accent : (today ? c.accent : c.line), width: today && !selected ? 1.5 : 1),
+            border: today && !selected ? Border.all(color: c.accent, width: 1.5) : null,
           ),
           child: Column(
             children: [
-              Text(f.weekday(date), style: TextStyle(fontSize: 12, color: selected ? Colors.white70 : c.muted)),
+              Text(f.weekday(date), style: TextStyle(fontSize: 12, color: selected ? Theme.of(context).colorScheme.onPrimary : c.muted)),
               const SizedBox(height: 2),
               Text('${date.day}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: fg)),
               const SizedBox(height: 3),
@@ -233,7 +235,7 @@ class _DayChip extends StatelessWidget {
                 height: 5,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: hasEvent ? (selected ? Colors.white : const Color(0xFFF59E0B)) : Colors.transparent,
+                  color: hasEvent ? (selected ? Theme.of(context).colorScheme.onPrimary : const Color(0xFFF59E0B)) : Colors.transparent,
                 ),
               ),
             ],
@@ -246,9 +248,9 @@ class _DayChip extends StatelessWidget {
 
 /// Start and end time on the left, a dotted rail, then the lesson card.
 class _TimelineRow extends StatelessWidget {
-  const _TimelineRow({required this.lesson, required this.score, required this.first, required this.last});
+  const _TimelineRow({required this.lesson, required this.grade, required this.first, required this.last});
   final Json lesson;
-  final num? score;
+  final Json? grade;
   final bool first, last;
 
   @override
@@ -282,7 +284,7 @@ class _TimelineRow extends StatelessWidget {
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: isBreak ? _BreakCard(lesson: lesson) : _LessonCard(lesson: lesson, score: score),
+              child: isBreak ? _BreakCard(lesson: lesson) : _LessonCard(lesson: lesson, grade: grade),
             ),
           ),
         ],
@@ -326,7 +328,6 @@ class _BreakCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: c.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: c.line),
       ),
       child: Row(
         children: [
@@ -343,14 +344,15 @@ class _BreakCard extends StatelessWidget {
 }
 
 class _LessonCard extends StatelessWidget {
-  const _LessonCard({required this.lesson, required this.score});
+  const _LessonCard({required this.lesson, required this.grade});
   final Json lesson;
-  final num? score;
+  final Json? grade;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final score = asNum(grade?['score']);
     final change = lessonChange(lesson);
     final cancelled = change == 'cancel';
     final sub = lesson['substitution'] as Map?;
@@ -372,10 +374,6 @@ class _LessonCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: c.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.line),
-        boxShadow: [
-          if (!dark) BoxShadow(color: c.accent.withValues(alpha: 0.06), blurRadius: 12, offset: const Offset(0, 4)),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -392,7 +390,10 @@ class _LessonCard extends StatelessWidget {
                       decoration: cancelled ? TextDecoration.lineThrough : null,
                     )),
               ),
-              if (score != null) _ScoreBadge(score: score!),
+              if (grade != null && isMissed(grade!['attendance_status'], score))
+                AttendanceBadge(status: '${grade!['attendance_status']}')
+              else if (score != null)
+                _ScoreBadge(score: score),
             ],
           ),
           const SizedBox(height: 6),

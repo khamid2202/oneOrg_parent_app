@@ -113,14 +113,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         final subjects = <String>{for (final r in all ?? const <Json>[]) '${r['subject'] ?? ''}'}.toList()..sort();
         final rows = _subject == null ? all : all?.where((r) => '${r['subject'] ?? ''}' == _subject).toList();
         return ListView(
-          padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
+          padding: const EdgeInsets.fromLTRB(0, 16, 0, 24),
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: Text(
-                context.t('nav.attendance'),
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-              ),
+              child: PageTitle(context.t('nav.attendance')),
             ),
             PillRow(
               children: [
@@ -278,7 +275,6 @@ class _Body extends StatelessWidget {
           previousLabel: context.t('attendance.prev.${range.period.name}'),
           changeLabel: context.t(changeKey),
           changeSuffix: '%',
-          bars: true,
         ),
         const SizedBox(height: 12),
         Row(children: [card('present'), const SizedBox(width: 12), card('late')]),
@@ -384,10 +380,7 @@ class _StatusCard extends StatelessWidget {
     final colors = attendanceColors(context, status);
     return Material(
       color: c.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: c.line),
-      ),
+      borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -555,7 +548,6 @@ class AttendanceDetailScreen extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: c.surface,
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: c.line),
                           ),
                           child: Text.rich(
                             TextSpan(

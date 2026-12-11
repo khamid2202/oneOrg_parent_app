@@ -8,12 +8,14 @@ import 'api/parent_api.dart';
 import 'api/storage.dart';
 import 'screens/auth_screens.dart';
 import 'screens/shell.dart';
+import 'state/app_updates.dart';
 import 'state/auth.dart';
 import 'state/children.dart';
 import 'state/push.dart';
 import 'state/query_cache.dart';
 import 'state/settings.dart';
 import 'widgets/theme.dart';
+import 'widgets/update_dialog.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -36,6 +38,7 @@ Future<void> main() async {
       Provider.value(value: storage),
       Provider.value(value: api),
       Provider.value(value: cache),
+      Provider(create: (_) => AppUpdates(storage)),
       ChangeNotifierProvider.value(value: settings),
       ChangeNotifierProvider.value(value: auth),
       ChangeNotifierProvider.value(value: push),
@@ -79,6 +82,27 @@ class _Root extends StatefulWidget {
 
 class _RootState extends State<_Root> {
   bool? _wasLoggedIn;
+
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Also on coming back: the app can stay in memory for days.
+    _lifecycle = AppLifecycleListener(onResume: _offerUpdate);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _offerUpdate());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _offerUpdate() {
+    if (!mounted) return;
+    context.read<AppUpdates>().run(() async => mounted ? showUpdateDialog(context) : null);
+  }
 
   @override
   Widget build(BuildContext context) {

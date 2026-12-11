@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../api/parent_api.dart';
 import '../l10n/l10n.dart';
 import '../state/children.dart';
+import '../state/query_cache.dart';
 import '../util/dates.dart';
 import '../widgets/common.dart';
 import '../widgets/query.dart';
@@ -84,14 +85,20 @@ class _GradesScreenState extends State<GradesScreen> {
         }
         final subjects = seen.entries.toList()..sort((a, b) => a.value.compareTo(b.value));
 
-        return ListView(
-          padding: const EdgeInsets.only(top: 8, bottom: 24),
+        return RefreshIndicator(
+          onRefresh: () {
+            // Also the subject's own query, when one is chosen.
+            context.read<QueryCache>().refresh();
+            return allQ.reload();
+          },
+          child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(top: 16, bottom: 24),
           children: [
             if (!locked)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                child: Text(context.t('nav.grades'),
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                child: PageTitle(context.t('nav.grades')),
               ),
             // On their own line: the week labels are too long to share it with the title.
             PillRow(children: [
@@ -126,6 +133,7 @@ class _GradesScreenState extends State<GradesScreen> {
                     ),
             ),
           ],
+          ),
         );
       },
     );
@@ -244,10 +252,11 @@ class _Summary extends StatelessWidget {
                 return Row(
                   children: [
                     SizedBox(
-                      width: 96,
+                      width: 150,
                       child: Text(context.t('grades.category.$key'),
-                          maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: c.muted)),
+                          style: TextStyle(fontSize: 12, color: c.muted)),
                     ),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(99),
@@ -302,6 +311,7 @@ class _GradeRowState extends State<_GradeRow> {
     final score = asNum(row['score']);
     final madeUp = row['is_made_up'] == true;
     final status = row['attendance_status'] as String?;
+    final missed = !madeUp && isMissed(status, score);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -346,8 +356,7 @@ class _GradeRowState extends State<_GradeRow> {
                         style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: scoreColor(context, score))),
                   ]))
                 else
-                  Text(fmtNum(score),
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: scoreColor(context, score))),
+                  ScoreText(score: score, missed: missed),
                 const SizedBox(width: 6),
                 AnimatedRotation(
                   turns: _open ? 0.5 : 0,
@@ -364,29 +373,35 @@ class _GradeRowState extends State<_GradeRow> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    for (final (i, key) in _categoriesOf(row).indexed) ...[
-                      if (i > 0) const SizedBox(width: 6),
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-                          decoration: BoxDecoration(color: c.sunken, borderRadius: BorderRadius.circular(8)),
-                          child: Column(
+                // One per line: the names are too long to sit side by side.
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(color: c.sunken, borderRadius: BorderRadius.circular(8)),
+                  child: Column(
+                    children: [
+                      for (final key in _categoriesOf(row))
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
                             children: [
+                              Expanded(
+                                child: Text(context.t(_labelOf(row, key)),
+                                    style: TextStyle(fontSize: 13, color: c.muted)),
+                              ),
+                              const SizedBox(width: 12),
                               Text('${fmtNum(row['${key}_score'])}/${_maxOf(row, key)}',
-                                  style: const TextStyle(fontWeight: FontWeight.w600)),
-                              Text(context.t(_labelOf(row, key)),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontSize: 10, color: c.muted)),
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                             ],
                           ),
                         ),
-                      ),
                     ],
-                  ],
+                  ),
                 ),
+                if (missed)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(context.t('grades.missedZero'), style: TextStyle(fontSize: 12, color: c.muted)),
+                  ),
                 if (madeUp && row['makeup_at'] != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),

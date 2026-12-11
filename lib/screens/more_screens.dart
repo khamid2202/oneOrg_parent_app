@@ -297,8 +297,7 @@ class _Ranking extends StatelessWidget {
               for (final r in _list(data['ranking']))
                 _RankRow(
                   rank: r['rank'],
-                  name: '${r['full_name'] ?? ''}',
-                  picture: r['picture'] as String?,
+                  name: rankName(r),
                   value: fmtNum(r['total_points']),
                   me: r['is_current_student'] == true,
                 ),
@@ -310,19 +309,24 @@ class _Ranking extends StatelessWidget {
   }
 }
 
+/// Who a ranking row is: the parent's own child by name, every other student
+/// only by their school code (DIS…), so no classmate can be recognised.
+String rankName(Json row) {
+  if (row['is_current_student'] == true) return '${row['full_name'] ?? ''}';
+  final code = '${row['la_id'] ?? ''}'.trim();
+  return code.isEmpty ? '—' : code;
+}
+
 class _RankRow extends StatelessWidget {
   const _RankRow({
     required this.rank,
     required this.name,
     required this.value,
     required this.me,
-    this.picture,
-    this.avatar = true,
   });
   final Object? rank;
   final String name, value;
-  final String? picture;
-  final bool me, avatar;
+  final bool me;
   @override
   Widget build(BuildContext context) {
     final c = context.c;
@@ -340,7 +344,6 @@ class _RankRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          if (avatar) ...[Avatar(name: name, url: picture, size: 32), const SizedBox(width: 10)],
           Expanded(
             child: Text(
               name,
@@ -519,10 +522,9 @@ class _ExamRow extends StatelessWidget {
                         borderRadius: BorderRadius.circular(8),
                         child: _RankRow(
                           rank: r['rank'],
-                          name: '${r['full_name'] ?? ''}',
+                          name: rankName(r),
                           value: fmtNum(r['score']),
                           me: r['is_current_student'] == true,
-                          avatar: false,
                         ),
                       ),
                   ],
@@ -1134,7 +1136,7 @@ class _NoticeCard extends StatelessWidget {
       color: unread ? Color.alphaBlend(look.color.withValues(alpha: dark ? 0.08 : 0.04), c.surface) : c.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: unread ? look.color.withValues(alpha: 0.35) : c.line),
+        side: unread ? BorderSide(color: look.color.withValues(alpha: 0.35)) : BorderSide.none,
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1202,8 +1204,6 @@ class _NoticeCard extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       main,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: unread ? FontWeight.w700 : FontWeight.w600,
@@ -1214,9 +1214,8 @@ class _NoticeCard extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
                         child: Text(
+                          // In full: a behaviour note has no page of its own to read it on.
                           sub,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 13, color: c.muted),
                         ),
                       ),
@@ -1266,7 +1265,12 @@ class _NoticeCard extends StatelessWidget {
       case NoticeKind.exam:
         final score = notice.score;
         if (score == null) return null;
-        return _ScoreRing(score: score, max: notice.maxScore, percent: notice.percent);
+        return _ScoreText(
+          score: score,
+          // Lesson grades are always out of 100; exams each have their own maximum.
+          max: notice.kind == NoticeKind.exam ? notice.maxScore : null,
+          color: scoreColor(context, notice.percent),
+        );
       case NoticeKind.point:
         final p = notice.points;
         if (p == null) return null;
@@ -1290,50 +1294,29 @@ class _NoticeCard extends StatelessWidget {
   }
 }
 
-/// A score in a ring that fills to its share of the maximum, coloured like
-/// scores elsewhere in the app.
-class _ScoreRing extends StatelessWidget {
-  const _ScoreRing({required this.score, required this.max, required this.percent});
+/// The given score, coloured like scores elsewhere in the app.
+class _ScoreText extends StatelessWidget {
+  const _ScoreText({required this.score, required this.max, required this.color});
   final num score;
-  final num? max, percent;
+  final num? max;
+  final Color color;
 
   static String _n(num v) => v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(1);
 
   @override
-  Widget build(BuildContext context) {
-    final color = scoreColor(context, percent ?? (max == null ? null : score));
-    return SizedBox(
-      width: 52,
-      height: 52,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: ((percent ?? 0) / 100).clamp(0, 1).toDouble()),
-        duration: const Duration(milliseconds: 700),
-        curve: Curves.easeOutCubic,
-        builder: (context, t, _) => Stack(
-          alignment: Alignment.center,
+  Widget build(BuildContext context) => Text.rich(
+        TextSpan(
+          text: _n(score),
           children: [
-            SizedBox.expand(
-              child: CircularProgressIndicator(
-                value: percent == null ? 0 : t,
-                strokeWidth: 4,
-                strokeCap: StrokeCap.round,
-                backgroundColor: color.withValues(alpha: 0.15),
-                valueColor: AlwaysStoppedAnimation(color),
+            if (max != null)
+              TextSpan(
+                text: '/${_n(max!)}',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: context.c.muted),
               ),
-            ),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(_n(score), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color, height: 1.1)),
-                if (max != null)
-                  Text('/${_n(max!)}', style: TextStyle(fontSize: 10, color: context.c.muted, height: 1.1)),
-              ],
-            ),
           ],
         ),
-      ),
-    );
-  }
+        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: color),
+      );
 }
 
 // ---------------------------------------------------------------- Settings
@@ -1372,12 +1355,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final dark = Theme.of(context).brightness == Brightness.dark;
 
     final list = ListView(
-      padding: EdgeInsets.fromLTRB(16, widget.inTab ? 8 : 16, 16, 32),
+      padding: EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
         if (widget.inTab)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: Text(context.t('nav.settings'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            child: PageTitle(context.t('nav.settings')),
           ),
         SectionTitle(context.t('settings.children')),
         PanelList(

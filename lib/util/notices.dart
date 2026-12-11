@@ -2,7 +2,7 @@
 ///
 /// The server's notifications carry no structured score or status: a grade
 /// arrives as title "Ali Valiyev: yangi baho", body "Lab · 90/100 · 25.11.2026".
-/// This picks the pieces back out so the inbox can show a score ring, a
+/// This picks the pieces back out so the inbox can show a score, a
 /// status chip or a +/- badge, and it works for rows already in the inbox.
 /// Anything it can't read falls back to the plain title and body.
 library;

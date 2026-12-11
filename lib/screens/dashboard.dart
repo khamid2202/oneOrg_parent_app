@@ -98,35 +98,108 @@ class WeekStats {
   }
 }
 
-/// The landing card: this week's average, the change, and the two weeks
-/// drawn day by day.
-class WeekHero extends StatelessWidget {
-  const WeekHero({super.key, required this.stats, required this.loading, required this.onTap});
-  final WeekStats? stats;
-  final bool loading;
+/// The newest day in [rows] that has a lesson on it, and that day's lessons.
+/// Today when it has any, so Home can fall back to the last school day.
+({String day, List<Json> rows})? latestDay(List<Json> rows) {
+  var day = '';
+  for (final r in rows) {
+    final d = dayOf(r['date']);
+    if (d.compareTo(day) > 0) day = d;
+  }
+  return day.isEmpty ? null : (day: day, rows: [for (final r in rows) if (dayOf(r['date']) == day) r]);
+}
+
+/// Where the school day is at [now] ("HH:mm"): the text key and its values.
+({String key, Map<String, Object?> values}) dayProgress(List<Json> lessons, String now) {
+  final list = [
+    for (final l in lessons)
+      if (l['lesson_type'] != 'text' && l['status'] != 'cancelled' && hm(l['start_time']).isNotEmpty) l,
+  ]..sort((a, b) => hm(a['start_time']).compareTo(hm(b['start_time'])));
+  if (list.isEmpty) return (key: 'home.noLessons', values: const {});
+  for (final l in list) {
+    final subject = l['subject'] ?? l['time_slot'] ?? '';
+    final start = hm(l['start_time']), end = hm(l['end_time']);
+    if (now.compareTo(start) < 0) return (key: 'home.nextLesson', values: {'subject': subject, 'time': start});
+    if (now.compareTo(end) < 0) return (key: 'home.lessonNow', values: {'subject': subject, 'time': end});
+  }
+  final ends = [for (final l in list) hm(l['end_time'])]..sort();
+  return (key: 'home.lessonsOver', values: {'time': ends.last});
+}
+
+/// This week's average, the change, and both weeks day by day.
+class WeekPanel extends StatelessWidget {
+  const WeekPanel({super.key, required this.stats, required this.onTap});
+  final WeekStats stats;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     final s = stats;
     final f = Fmt(context.lang);
     final todayIndex = DateTime.now().weekday - 1;
-    return HeroChartCard(
-      title: context.t('dash.weekAvg'),
-      value: s?.avgNow,
-      before: s?.avgBefore,
-      loading: loading,
-      unit: '/ 100',
-      badge: s != null && s.lessonsNow > 0 ? context.t('dash.lessons', {'n': s.lessonsNow}) : null,
-      note: s != null && s.avgNow == null && !loading ? context.t('dash.noGradesYet') : null,
-      current: s?.current,
-      previous: s?.previous,
-      labels: [for (final d in s?.days ?? const <DateTime>[]) f.weekday(d)],
-      todayIndex: s != null && todayIndex < s.days.length ? todayIndex : null,
-      currentLabel: context.t('grades.period.thisWeek'),
-      previousLabel: context.t('grades.period.lastWeek'),
-      changeLabel: context.t('dash.vsLast'),
-      onTap: onTap,
+    final average = s.avgNow;
+    return Panel(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(context.t('dash.weekAvg'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                if (average == null)
+                  Text(context.t('dash.noGradesYet'), style: TextStyle(fontSize: 13, color: c.muted))
+                else
+                  Wrap(
+                    spacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '${average.round()}',
+                              style: TextStyle(
+                                fontSize: 28,
+                                fontWeight: FontWeight.w700,
+                                color: scoreColor(context, average),
+                              ),
+                            ),
+                            TextSpan(text: ' / 100', style: TextStyle(fontSize: 14, color: c.muted)),
+                          ],
+                        ),
+                      ),
+                      if (s.avgBefore != null)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            DeltaText(now: average, before: s.avgBefore, level: context.t('dash.same')),
+                            if ((average - s.avgBefore!).round() != 0)
+                              Text(' ${context.t('dash.vsLast')}', style: TextStyle(fontSize: 12, color: c.muted)),
+                          ],
+                        ),
+                    ],
+                  ),
+                const SizedBox(height: 8),
+                WeekBarChart(
+                  current: s.current,
+                  previous: s.previous,
+                  labels: [for (final d in s.days) f.weekday(d)],
+                  todayIndex: todayIndex < s.days.length ? todayIndex : null,
+                  ink: c.accent,
+                  height: 120,
+                ),
+                const SizedBox(height: 6),
+                const _WeekKeys(),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -147,19 +220,12 @@ class SubjectsPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  context.t('dash.subjects'),
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.ink),
-                ),
-              ),
-              _Key(color: c.accent, label: context.t('grades.period.thisWeek')),
-              const SizedBox(width: 10),
-              _Key(color: c.line, label: context.t('grades.period.lastWeek')),
-            ],
+          Text(
+            context.t('dash.subjects'),
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: c.ink),
           ),
+          const SizedBox(height: 6),
+          const _WeekKeys(),
           const SizedBox(height: 8),
           SubjectCompareBars(
             rows: [for (final r in rows) (name: r.name, now: r.now, before: r.before)],
@@ -169,6 +235,20 @@ class SubjectsPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What the two bar colours mean; wraps when the text is large.
+class _WeekKeys extends StatelessWidget {
+  const _WeekKeys();
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 14,
+    runSpacing: 4,
+    children: [
+      _Key(color: context.c.accent, label: context.t('grades.period.thisWeek')),
+      _Key(color: context.c.accent.withValues(alpha: 0.38), label: context.t('grades.period.lastWeek')),
+    ],
+  );
 }
 
 class _Key extends StatelessWidget {
@@ -185,7 +265,7 @@ class _Key extends StatelessWidget {
         decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3)),
       ),
       const SizedBox(width: 4),
-      Text(label, style: TextStyle(fontSize: 11, color: context.c.muted)),
+      Text(label, style: TextStyle(fontSize: 12, color: context.c.muted)),
     ],
   );
 }
