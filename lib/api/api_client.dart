@@ -35,6 +35,10 @@ class ApiClient {
             !path.contains('/parent/auth/login/')) {
           onUnauthorized?.call();
         }
+        if (isPaymentLocked(error)) {
+          final child = int.tryParse('${error.requestOptions.queryParameters['person_id'] ?? ''}');
+          if (child != null) onPaymentLocked?.call(child);
+        }
         handler.next(error);
       },
     ));
@@ -43,7 +47,11 @@ class ApiClient {
         requestHeader: false,
         responseHeader: false,
         responseBody: true,
-        logPrint: (o) => debugPrint('[api] $o'),
+        // A photo would print as a million numbers.
+        logPrint: (o) {
+          final line = '$o';
+          debugPrint('[api] ${line.length > 2000 ? '${line.substring(0, 2000)}…' : line}');
+        },
       ));
     }
   }
@@ -53,6 +61,9 @@ class ApiClient {
 
   /// Set by [Auth]: the token is gone, go back to login.
   void Function()? onUnauthorized;
+
+  /// Set by [Payments]: this child's pages were just closed.
+  void Function(int personId)? onPaymentLocked;
 
   Future<Map<String, dynamic>> get(String path,
       [Map<String, Object?> query = const {}]) async {
@@ -70,8 +81,15 @@ class ApiClient {
     return _map(res.data);
   }
 
-  Future<void> patch(String path, {Map<String, Object?>? query}) async {
-    await dio.patch<dynamic>(path, queryParameters: query);
+  /// A file that needs the login, like a photo in a chat.
+  Future<Uint8List> bytes(String path, [Map<String, Object?>? query]) async {
+    final res = await dio.get<List<int>>(path,
+        queryParameters: query, options: Options(responseType: ResponseType.bytes));
+    return Uint8List.fromList(res.data!);
+  }
+
+  Future<void> patch(String path, {Object? body, Map<String, Object?>? query}) async {
+    await dio.patch<dynamic>(path, data: body, queryParameters: query);
   }
 
   Future<void> delete(String path, {Object? body, Map<String, Object?>? query}) async {
@@ -82,11 +100,29 @@ class ApiClient {
       data is Map<String, dynamic> ? data : <String, dynamic>{};
 }
 
+int? statusOf(Object? error) => error is DioException ? error.response?.statusCode : null;
+
+/// The child's tuition isn't paid, so the school closed this part of the app.
+bool isPaymentLocked(Object? error) {
+  if (error is! DioException || error.response?.statusCode != 403) return false;
+  final data = error.response!.data;
+  return data is Map && data['code'] == 'PAYMENT_LOCKED';
+}
+
+/// The server doesn't have this address yet: the app is newer than it.
+bool isNotOnServer(Object? error) {
+  if (error is! DioException || error.response?.statusCode != 404) return false;
+  final data = error.response!.data;
+  return data is Map && '${data['message'] ?? ''}'.startsWith('Cannot ');
+}
+
 /// A translation key for an error, for `context.t()`.
 String errorKey(Object? error) {
   if (error is! DioException || error.response == null) return 'errors.network';
   final status = error.response!.statusCode ?? 0;
+  if (isNotOnServer(error)) return 'errors.notYet';
   if (status == 401) return 'errors.unauthorized';
+  if (isPaymentLocked(error)) return 'errors.paymentLocked';
   if (status == 403) return 'errors.forbidden';
   if (status == 429) return 'errors.tooMany';
   if (status >= 500) return 'errors.server';

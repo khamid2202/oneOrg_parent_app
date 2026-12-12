@@ -15,6 +15,44 @@ class PageTitle extends StatelessWidget {
       );
 }
 
+/// A pushed page: a title, a back button and [child] below.
+class SubPage extends StatelessWidget {
+  const SubPage({super.key, required this.title, required this.child, this.actions, this.subtitle});
+  final String title;
+  final String? subtitle;
+  final Widget child;
+  final List<Widget>? actions;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              if (subtitle case final s? when s.isNotEmpty)
+                Text(s,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: context.c.muted)),
+            ],
+          ),
+          actions: actions,
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(1),
+            child: Divider(height: 1, thickness: 1, color: context.c.line),
+          ),
+        ),
+        body: child,
+      );
+}
+
+/// Opens [screen] over the tabs.
+void openPage(BuildContext context, Widget screen) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+
 /// A rounded box, the app's card. It stands out by its fill, not a border.
 class Panel extends StatelessWidget {
   const Panel({super.key, required this.child, this.padding = EdgeInsets.zero});

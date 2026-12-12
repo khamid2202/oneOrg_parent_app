@@ -6,8 +6,12 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../api/api_client.dart' show statusOf;
 import '../api/parent_api.dart';
 import '../api/storage.dart';
+
+/// What a tapped push is about: the child, and the kind (`chat`, `weekly`…).
+typedef PushTap = ({int? personId, String type});
 
 /// Push notifications: Firebase setup, the permission prompt, keeping this
 /// device's token registered for each child, and reacting to pushes.
@@ -22,17 +26,43 @@ import '../api/storage.dart';
 /// the foreground needs drawing by hand, see [_onForeground].
 class Push extends ChangeNotifier {
   Push(this._api, this._storage)
-      : muted = {...?_storage.getString(Storage.pushMuted)?.split(',').where(kinds.contains)};
+      : muted = {...(_storage.getString(Storage.pushMuted)?.split(',') ?? _mutedAtFirst).where(kinds.contains)},
+        digest = digests.contains(_storage.getString(Storage.pushDigest))
+            ? _storage.getString(Storage.pushDigest)!
+            : digests.first;
 
   final ParentApi _api;
   final Storage _storage;
 
   /// Kinds of push a parent can switch off, in the order Settings lists
   /// them. Keep in step with PARENT_PUSH_KINDS on the server.
-  static const kinds = ['attendance', 'attendance_present', 'behavior', 'point', 'grade', 'exam'];
+  static const kinds = [
+    'chat',
+    'attendance',
+    'attendance_present',
+    'gate',
+    'grade',
+    'exam',
+    'point',
+    'behavior',
+  ];
 
-  /// The kinds switched off on this phone. Everything is on by default.
+  /// Off until the parent turns it on: "came to school" every single morning
+  /// teaches people to ignore the pushes that matter.
+  static const _mutedAtFirst = ['attendance_present'];
+
+  /// Kinds a server from before December 2026 refuses in the list.
+  static const _newKinds = {'gate'};
+
+  /// The kinds switched off on this phone.
   final Set<String> muted;
+
+  /// How often a child's summary comes; the first is the default.
+  static const digests = ['weekly', 'daily', 'off'];
+  String digest;
+
+  /// The child whose chat is on screen: its pushes are not shown on top of it.
+  int? openChat;
 
   /// Whether the server stores [muted]: null until a registration answers.
   /// An older server ignores the list and pushes everything.
@@ -66,15 +96,14 @@ class Push extends ChangeNotifier {
   final _subs = <StreamSubscription<Object?>>[];
 
   /// A push was tapped. Carries the child it is about, when the backend said.
-  void Function(int? personId)? onOpen;
+  void Function(PushTap tap)? onOpen;
 
   /// A push arrived while the app is open (refresh badges and lists).
   void Function(int? personId)? onMessage;
 
   // A push that cold-started the app arrives before any screen listens, so it
   // waits here until the shell asks for it.
-  bool _pendingOpen = false;
-  int? _pendingPersonId;
+  PushTap? _pending;
 
   /// Starts Firebase and the listeners. Safe to call more than once, and
   /// never throws: a build without Firebase config just has no push.
@@ -93,7 +122,7 @@ class Push extends ChangeNotifier {
             requestSoundPermission: false,
           ),
         ),
-        onDidReceiveNotificationResponse: (r) => _open(int.tryParse(r.payload ?? '')),
+        onDidReceiveNotificationResponse: (r) => _open(_tapOfPayload(r.payload)),
       );
       if (Platform.isAndroid) {
         await _local
@@ -109,11 +138,11 @@ class Push extends ChangeNotifier {
       );
       _subs
         ..add(FirebaseMessaging.onMessage.listen(_onForeground))
-        ..add(FirebaseMessaging.onMessageOpenedApp.listen((m) => _open(_personOf(m))))
+        ..add(FirebaseMessaging.onMessageOpenedApp.listen((m) => _open(_tapOf(m))))
         ..add(FirebaseMessaging.instance.onTokenRefresh.listen((t) => unawaited(_register(t))));
 
       final launch = await FirebaseMessaging.instance.getInitialMessage();
-      if (launch != null) _open(_personOf(launch));
+      if (launch != null) _open(_tapOf(launch));
 
       available = true;
     } catch (e) {
@@ -161,8 +190,7 @@ class Push extends ChangeNotifier {
     if (_childIds.isEmpty) return;
     _token = token;
     lastLanguage = language?.call();
-    final results = await Future.wait(_childIds.map((id) => _api
-        .registerDeviceToken(id, token, _platform, language: language?.call(), mutedTypes: muted.toList())
+    final results = await Future.wait(_childIds.map((id) => _registerFor(id, token)
         .then<Map<String, dynamic>?>((r) => r)
         .catchError((Object e) {
           debugPrint('Token for child $id not registered: $e');
@@ -175,13 +203,36 @@ class Push extends ChangeNotifier {
     }
   }
 
+  Future<Map<String, dynamic>> _registerFor(int childId, String token) async {
+    try {
+      return await _api.registerDeviceToken(childId, token, _platform,
+          language: language?.call(), mutedTypes: muted.toList(), digest: digest);
+    } catch (e) {
+      if (statusOf(e) != 400) rethrow;
+      // An older server refuses what it doesn't know: the pushes it does know
+      // must still come, so ask again in its words.
+      return _api.registerDeviceToken(childId, token, _platform,
+          language: language?.call(), mutedTypes: muted.difference(_newKinds).toList());
+    }
+  }
+
   bool isOn(String kind) => !muted.contains(kind);
 
   /// Switches one kind of push on or off for this phone. Saved on the device
   /// right away, and on the server with the phone's registration.
   Future<void> setOn(String kind, bool on) async {
     if (on ? !muted.remove(kind) : !muted.add(kind)) return;
-    await _storage.setString(Storage.pushMuted, muted.isEmpty ? null : muted.join(','));
+    // Empty is a choice too: nothing saved means the defaults.
+    await _storage.setString(Storage.pushMuted, muted.join(','));
+    notifyListeners();
+    final token = _token;
+    if (token != null) await _register(token);
+  }
+
+  Future<void> setDigest(String value) async {
+    if (digest == value || !digests.contains(value)) return;
+    digest = value;
+    await _storage.setString(Storage.pushDigest, value);
     notifyListeners();
     final token = _token;
     if (token != null) await _register(token);
@@ -209,33 +260,35 @@ class Push extends ChangeNotifier {
 
   /// Hands over a push that opened the app before the shell was listening.
   /// Returns false when there is none.
-  bool takePendingOpen(void Function(int? personId) handle) {
-    if (!_pendingOpen) return false;
-    _pendingOpen = false;
-    handle(_pendingPersonId);
+  bool takePendingOpen(void Function(PushTap tap) handle) {
+    final tap = _pending;
+    if (tap == null) return false;
+    _pending = null;
+    handle(tap);
     return true;
   }
 
-  void _open(int? personId) {
+  void _open(PushTap tap) {
     final handler = onOpen;
     if (handler == null) {
-      _pendingOpen = true;
-      _pendingPersonId = personId;
+      _pending = tap;
     } else {
-      handler(personId);
+      handler(tap);
     }
   }
 
   Future<void> _onForeground(RemoteMessage m) async {
     final personId = _personOf(m);
     onMessage?.call(personId);
+    // The message is already in front of the parent.
+    if (m.data['type'] == 'chat' && personId != null && personId == openChat) return;
     final n = m.notification;
     if (!Platform.isAndroid || n == null) return;
     await _local.show(
       id: m.messageId?.hashCode ?? DateTime.now().millisecondsSinceEpoch,
       title: n.title,
       body: n.body,
-      payload: personId?.toString(),
+      payload: '${personId ?? ''}|${m.data['type'] ?? ''}',
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channel.id,
@@ -249,6 +302,13 @@ class Push extends ChangeNotifier {
   }
 
   static int? _personOf(RemoteMessage m) => int.tryParse('${m.data['person_id'] ?? ''}');
+
+  static PushTap _tapOf(RemoteMessage m) => (personId: _personOf(m), type: '${m.data['type'] ?? ''}');
+
+  static PushTap _tapOfPayload(String? payload) {
+    final parts = (payload ?? '').split('|');
+    return (personId: int.tryParse(parts.first), type: parts.length > 1 ? parts[1] : '');
+  }
 
   static String get _platform => Platform.isIOS ? 'ios' : (Platform.isAndroid ? 'android' : Platform.operatingSystem);
 

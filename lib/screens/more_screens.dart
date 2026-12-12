@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../api/api_client.dart';
 import '../api/parent_api.dart';
 import '../l10n/l10n.dart';
+import '../state/app_lock.dart';
 import '../state/auth.dart';
 import '../state/children.dart';
 import '../state/passkeys.dart';
@@ -17,37 +18,17 @@ import '../widgets/common.dart';
 import '../widgets/query.dart';
 import '../widgets/states.dart';
 import '../widgets/theme.dart';
+import 'attendance_screen.dart';
+import 'home_screen.dart' show kTabGrades;
 import 'shell.dart';
+import 'summary_screen.dart';
 
 typedef Json = Map<String, dynamic>;
 
 /// Shown in Settings; keep in step with `version:` in pubspec.yaml.
-const kAppVersion = '1.1.0';
+const kAppVersion = '1.2.0';
 
 List<Json> _list(Object? v) => (v as List? ?? const []).cast<Json>();
-
-void _push(BuildContext context, Widget screen) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
-
-/// A pushed page with a back button and the child's name under the title.
-class _Page extends StatelessWidget {
-  const _Page({required this.title, required this.child, this.actions});
-  final String title;
-  final Widget child;
-  final List<Widget>? actions;
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-      actions: actions,
-      bottom: PreferredSize(
-        preferredSize: const Size.fromHeight(1),
-        child: Divider(height: 1, thickness: 1, color: context.c.line),
-      ),
-    ),
-    body: child,
-  );
-}
 
 // ---------------------------------------------------------------- Points
 
@@ -59,59 +40,221 @@ class PointsScreen extends StatefulWidget {
 
 class _PointsScreenState extends State<PointsScreen> {
   String _tab = 'history';
+  int _limit = 30;
+
+  /// Kept on screen while more rows load.
+  Json? _dollars;
 
   @override
   Widget build(BuildContext context) {
     final child = context.watch<Children>().child!;
     final api = context.read<ParentApi>();
-    final c = context.c;
-    return _Page(
+    final lang = context.lang;
+    return SubPage(
       title: context.t('nav.points'),
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        children: [
-          Panel(
-            padding: const EdgeInsets.all(16),
-            child: Query<Json>(
-              cacheKey: 'points-progress:${child.id}',
-              load: () => api.pointsProgress(child.id),
-              builder: (context, q) {
-                if (q.loading) return const LoadingState(padding: 24);
-                final meta = q.data?['meta'] as Map?;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(context.t('points.total'), style: TextStyle(fontSize: 12, color: c.muted)),
-                    Text(
-                      fmtNum(meta?['total_points'] ?? 0),
-                      style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 12),
-                    ProgressChart(progress: _list(q.data?['progress'])),
-                  ],
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
+      child: Query<Json>(
+        cacheKey: 'dollars:${child.id}:$lang:$_limit',
+        load: () => api.dollars(child.id, lang, _limit),
+        builder: (context, q) {
+          // An older server has only the teachers' points, without the dollars.
+          final dollars = _dollars = q.data ?? _dollars;
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
             children: [
-              for (final key in ['history', 'ranking']) ...[
-                Pill(
-                  label: context.t('points.tab.$key'),
-                  selected: _tab == key,
-                  onTap: () => setState(() => _tab = key),
-                ),
-                const SizedBox(width: 6),
+              if (q.loading && dollars == null)
+                const LoadingState(padding: 24)
+              else ...[
+                if (dollars != null) _Balance(dollars: asNum((dollars['meta'] as Map?)?['balance_dollars']) ?? 0),
+                _PointsTotal(childId: child.id, always: dollars == null),
               ],
+              Row(
+                children: [
+                  for (final key in ['history', 'ranking']) ...[
+                    Pill(
+                      label: context.t('points.tab.$key'),
+                      selected: _tab == key,
+                      onTap: () => setState(() => _tab = key),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_tab == 'ranking')
+                _Ranking(childId: child.id)
+              else if (dollars != null)
+                _DollarHistory(
+                  data: dollars,
+                  onMore: q.loading || q.refreshing ? null : () => setState(() => _limit += 30),
+                )
+              else if (!q.loading)
+                _History(childId: child.id),
             ],
-          ),
-          const SizedBox(height: 12),
-          if (_tab == 'history') _History(childId: child.id) else _Ranking(childId: child.id),
-        ],
+          );
+        },
       ),
     );
   }
+}
+
+/// The child's Dombit dollars: the balance the school's cashier sees.
+class _Balance extends StatelessWidget {
+  const _Balance({required this.dollars});
+  final num dollars;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Panel(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(context.t('points.reward'), style: TextStyle(fontSize: 13, color: c.muted)),
+                  Text(rewardMoney(dollars), style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w700)),
+                  Text(context.t('points.rewardHint'), style: TextStyle(fontSize: 13, color: c.muted)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Icon(Icons.redeem_outlined, size: 32, color: c.accent),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The points teachers gave, and how they grew. Hidden while there are none,
+/// unless [always]: they are then all the page has.
+class _PointsTotal extends StatelessWidget {
+  const _PointsTotal({required this.childId, required this.always});
+  final int childId;
+  final bool always;
+  @override
+  Widget build(BuildContext context) => Query<Json>(
+    cacheKey: 'points-progress:$childId',
+    load: () => context.read<ParentApi>().pointsProgress(childId),
+    builder: (context, q) {
+      final progress = _list(q.data?['progress']);
+      if (!always && progress.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Panel(
+          padding: const EdgeInsets.all(16),
+          child: q.loading
+              ? const LoadingState(padding: 24)
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(context.t('points.total'), style: TextStyle(fontSize: 12, color: context.c.muted)),
+                    Text(
+                      fmtNum((q.data?['meta'] as Map?)?['total_points'] ?? 0),
+                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 12),
+                    ProgressChart(progress: progress),
+                  ],
+                ),
+        ),
+      );
+    },
+  );
+}
+
+/// What added to the dollars and what took from them, newest first.
+class _DollarHistory extends StatelessWidget {
+  const _DollarHistory({required this.data, required this.onMore});
+  final Json data;
+  final VoidCallback? onMore;
+
+  static const _icons = {
+    'grades': Icons.school_outlined,
+    'behavior': Icons.emoji_people_outlined,
+    'point': Icons.star_outline,
+    'award': Icons.emoji_events_outlined,
+    'added': Icons.add_circle_outline,
+    'spent': Icons.shopping_bag_outlined,
+    'reset': Icons.restart_alt,
+    'previous_year': Icons.history,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final f = Fmt(context.lang);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final rows = _list(data['result']);
+    final total = asNum((data['meta'] as Map?)?['total']) ?? 0;
+    if (rows.isEmpty) return EmptyState(text: context.t('points.noDollars'));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PanelList(
+          children: [
+            for (final r in rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    Icon(_icons['${r['kind']}'] ?? Icons.payments_outlined, size: 22, color: c.muted),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            context.t(
+                              _icons.containsKey('${r['kind']}') ? 'points.kind.${r['kind']}' : 'points.kind.added',
+                            ),
+                            style: const TextStyle(fontWeight: FontWeight.w500),
+                          ),
+                          if (r['text'] case final String text) Text(text, style: const TextStyle(fontSize: 13)),
+                          Text(f.day(dayOf(r['date'])), style: TextStyle(fontSize: 12, color: c.muted)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Builder(
+                      builder: (context) {
+                        final d = asNum(r['dollars']) ?? 0;
+                        return Text(
+                          '${d > 0 ? '+' : ''}${rewardMoney(d)}',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: d < 0
+                                ? (dark ? const Color(0xFFFB7185) : const Color(0xFFE11D48))
+                                : (dark ? const Color(0xFF34D399) : const Color(0xFF059669)),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        if (rows.length < total)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: OutlinedButton(onPressed: onMore, child: Text(context.t('common.showMore'))),
+          ),
+      ],
+    );
+  }
+}
+
+/// "$12.5", "-$3", "$1 250"
+String rewardMoney(num dollars) {
+  final [whole, cents] = dollars.abs().toStringAsFixed(2).split('.');
+  final grouped = whole.replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ' ');
+  final tail = cents == '00' ? '' : '.${cents.replaceAll(RegExp(r'0$'), '')}';
+  return '${dollars < 0 ? '-' : ''}\$$grouped$tail';
 }
 
 /// Running total of points over time, as a simple area chart.
@@ -367,8 +510,6 @@ class ExamsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final child = context.watch<Children>().child!;
     final api = context.read<ParentApi>();
-    final f = Fmt(context.lang);
-    final c = context.c;
 
     // The list is flat; group it by exam period, newest period first.
     List<({Object? id, String name, String date, List<Json> exams})> group(Json data) {
@@ -390,7 +531,7 @@ class ExamsScreen extends StatelessWidget {
       return map.values.toList()..sort((a, b) => b.date.compareTo(a.date));
     }
 
-    return _Page(
+    return SubPage(
       title: context.t('nav.exams'),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
@@ -404,21 +545,97 @@ class ExamsScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final period in group(data)) ...[
-                  SectionTitle(
-                    period.name,
-                    trailing: period.date.isEmpty
-                        ? null
-                        : Text(f.dayYear(period.date), style: TextStyle(fontSize: 12, color: c.muted)),
+                  _ExamPeriodCard(
+                    key: PageStorageKey('exams:${child.id}:${period.id}'),
+                    name: period.name,
+                    date: period.date,
+                    exams: period.exams,
+                    childId: child.id,
                   ),
-                  PanelList(
-                    children: [for (final exam in period.exams) _ExamRow(exam: exam, childId: child.id)],
-                  ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 10),
                 ],
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One exam period: its name, date and average. The subjects open on a tap.
+class _ExamPeriodCard extends StatelessWidget {
+  const _ExamPeriodCard({
+    super.key,
+    required this.name,
+    required this.date,
+    required this.exams,
+    required this.childId,
+  });
+  final String name;
+  final String date;
+  final List<Json> exams;
+  final int childId;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final percents = [for (final e in exams) ?asNum(e['current_percentage'])];
+    final average = percents.isEmpty ? null : percents.reduce((a, b) => a + b) / percents.length;
+    return Panel(
+      child: Material(
+        color: Colors.transparent,
+        child: ExpansionTile(
+          shape: const Border(),
+          collapsedShape: const Border(),
+          iconColor: c.muted,
+          collapsedIconColor: c.muted,
+          textColor: c.ink,
+          collapsedTextColor: c.ink,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          title: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 2),
+                    Text(
+                      [
+                        if (date.isNotEmpty) Fmt(context.lang).dayYear(date),
+                        context.t('exams.count', {'n': exams.length}),
+                      ].join(' · '),
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: c.muted),
+                    ),
+                  ],
+                ),
+              ),
+              if (average != null) ...[
+                const SizedBox(width: 12),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${average.round()}%',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: scoreColor(context, average)),
+                    ),
+                    Text(
+                      context.t('exams.average'),
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w400, color: c.muted),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+          children: [
+            for (final exam in exams) ...[
+              Divider(height: 1, thickness: 1, color: c.line),
+              _ExamRow(exam: exam, childId: childId),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -542,6 +759,11 @@ class _ExamRow extends StatelessWidget {
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
+
+  /// The events not over by [day] (yyyy-MM-dd): one still running stays.
+  static List<Json> notOver(List<Json> events, String day) =>
+      [for (final e in events) if (dayOf(e['end_date'] ?? e['start_date']).compareTo(day) >= 0) e];
+
   @override
   State<CalendarScreen> createState() => _CalendarScreenState();
 }
@@ -549,7 +771,8 @@ class CalendarScreen extends StatefulWidget {
 class _CalendarScreenState extends State<CalendarScreen> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
 
-  /// Day picked in the grid; null shows the whole month's events.
+  /// Day picked in the grid; null shows what is still to come this month. A
+  /// past day's events show only when it is picked.
   DateTime? _selected;
 
   static const _sourceColors = {
@@ -577,7 +800,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final from = iso(_month);
     final to = iso(DateTime(_month.year, _month.month + 1, 0));
 
-    return _Page(
+    return SubPage(
       title: context.t('nav.calendar'),
       child: Query<Json>(
         cacheKey: 'calendar:${child.id}:$from',
@@ -585,7 +808,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
         builder: (context, snap) {
           final events = _list(snap.data?['result']);
           final selected = _selected;
-          final shown = selected == null ? events : events.where((e) => _covers(e, selected)).toList();
+          final shown = selected == null
+              ? CalendarScreen.notOver(events, today())
+              : events.where((e) => _covers(e, selected)).toList();
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
@@ -607,7 +832,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   child: Text(
-                    context.t(selected == null ? 'calendar.empty' : 'calendar.emptyDay'),
+                    context.t(selected != null
+                        ? 'calendar.emptyDay'
+                        : events.isEmpty
+                        ? 'calendar.empty'
+                        : 'calendar.allOver'),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: context.c.muted, fontSize: 14),
                   ),
@@ -799,6 +1028,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
 // ---------------------------------------------------------------- Notifications
 
+/// Every child's notifications, opened from the bell at the top.
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
 
@@ -892,10 +1122,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ExamsScreen()));
       case NoticeKind.grade:
         forChild();
-        Shell.tabRequest.value = 2;
+        Shell.tabRequest.value = kTabGrades;
       case NoticeKind.attendance:
         forChild();
-        Shell.tabRequest.value = 3;
+        openPage(context, const AttendanceScreen());
+      case NoticeKind.gate:
+        forChild();
+        openPage(context, const AttendanceScreen());
+      case NoticeKind.summary:
+        forChild();
+        final from = DateTime.tryParse('${(n['data'] as Map?)?['date'] ?? ''}');
+        openPage(context, SummaryScreen(day: from));
       case NoticeKind.behavior:
       case NoticeKind.other:
         break;
@@ -963,11 +1200,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           }
         }
 
-        return _Page(
+        return SubPage(
           title: context.t('nav.notifications'),
           actions: [
             if (hasUnread)
-              TextButton.icon(
+              IconButton(
+                tooltip: context.t('notifications.readAll'),
                 onPressed: () {
                   final ids = {
                     for (final n in items)
@@ -975,15 +1213,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   };
                   _change((_) => true, () => Future.wait(ids.map(api.markAllRead)), q.reload);
                 },
-                icon: const Icon(Icons.done_all, size: 18),
-                label: Text(context.t('notifications.readAll')),
+                icon: const Icon(Icons.done_all),
               ),
-            const SizedBox(width: 8),
           ],
           child: RefreshIndicator(
             onRefresh: q.reload,
             child: ListView(
-              padding: const EdgeInsets.only(bottom: 24),
+              padding: const EdgeInsets.only(top: 4, bottom: 24),
               children: [
                 if (kinds.length > 1)
                   Padding(
@@ -1042,6 +1278,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         },
         color: notice?.status == null ? tone(0xFF0D9488, 0xFF2DD4BF) : attendanceColors(context, notice!.status!).solid,
       ),
+    NoticeKind.gate => (icon: Icons.door_front_door_outlined, color: tone(0xFF0D9488, 0xFF2DD4BF)),
+    NoticeKind.summary => (icon: Icons.insights_rounded, color: tone(0xFF7C3AED, 0xFFA78BFA)),
     NoticeKind.behavior => switch (notice?.positive) {
         false => (icon: Icons.flag_rounded, color: tone(0xFFE11D48, 0xFFFB7185)),
         true => (icon: Icons.emoji_events_rounded, color: tone(0xFF059669, 0xFF34D399)),
@@ -1287,7 +1525,9 @@ class _NoticeCard extends StatelessWidget {
           ),
         );
       case NoticeKind.attendance:
+      case NoticeKind.gate:
       case NoticeKind.behavior:
+      case NoticeKind.summary:
       case NoticeKind.other:
         return null;
     }
@@ -1322,10 +1562,7 @@ class _ScoreText extends StatelessWidget {
 // ---------------------------------------------------------------- Settings
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, this.inTab = false});
-
-  /// Shown as a bottom-bar tab: no app bar of its own, a heading instead.
-  final bool inTab;
+  const SettingsScreen({super.key});
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
@@ -1357,11 +1594,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final list = ListView(
       padding: EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
-        if (widget.inTab)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: PageTitle(context.t('nav.settings')),
-          ),
         SectionTitle(context.t('settings.children')),
         PanelList(
           children: [
@@ -1404,13 +1636,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 20),
         const _NotificationChoices(),
-        const SizedBox(height: 24),
-        OutlinedButton.icon(
-          onPressed: () => _push(context, const PasskeysScreen()),
-          icon: const Icon(Icons.key_outlined, size: 18),
-          label: Text(context.t('passkey.title')),
+        const SizedBox(height: 20),
+        SectionTitle(context.t('settings.security')),
+        PanelList(
+          children: [
+            const _LockSwitch(),
+            Material(
+              color: Colors.transparent,
+              child: ListTile(
+                onTap: () => openPage(context, const PasskeysScreen()),
+                leading: Icon(Icons.key_outlined, size: 20, color: c.muted),
+                title: Text(context.t('passkey.title'), style: const TextStyle(fontSize: 15)),
+                trailing: Icon(Icons.chevron_right, size: 20, color: c.muted),
+                dense: true,
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 24),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(foregroundColor: dark ? const Color(0xFFFB7185) : const Color(0xFFE11D48)),
           onPressed: _logout,
@@ -1425,8 +1668,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ],
     );
-    if (widget.inTab) return list;
-    return _Page(title: context.t('nav.settings'), child: list);
+    return SubPage(title: context.t('nav.settings'), child: list);
+  }
+}
+
+/// The fingerprint or face lock. Greyed out on a phone without a screen lock.
+class _LockSwitch extends StatefulWidget {
+  const _LockSwitch();
+  @override
+  State<_LockSwitch> createState() => _LockSwitchState();
+}
+
+class _LockSwitchState extends State<_LockSwitch> {
+  late final Future<bool> _possible = context.read<AppLock>().possible;
+
+  @override
+  Widget build(BuildContext context) {
+    final lock = context.watch<AppLock>();
+    final c = context.c;
+    final reason = context.t('lock.reason');
+    return FutureBuilder(
+      future: _possible,
+      builder: (context, possible) => Material(
+        color: Colors.transparent,
+        child: SwitchListTile.adaptive(
+          value: lock.enabled,
+          onChanged: possible.data == true ? (on) => lock.setEnabled(on, reason) : null,
+          secondary: Icon(Icons.fingerprint, size: 20, color: c.muted),
+          title: Text(context.t('lock.setting'), style: const TextStyle(fontSize: 15)),
+          subtitle: Text(
+            context.t(possible.data == false ? 'lock.impossible' : 'lock.hint'),
+            style: TextStyle(fontSize: 12, color: c.muted),
+          ),
+          dense: true,
+        ),
+      ),
+    );
   }
 }
 
@@ -1442,6 +1719,8 @@ class _NotificationChoices extends StatelessWidget {
     'point': Icons.emoji_events_outlined,
     'grade': Icons.star_outline,
     'exam': Icons.school_outlined,
+    'chat': Icons.chat_bubble_outline,
+    'gate': Icons.door_front_door_outlined,
   };
 
   @override
@@ -1476,6 +1755,17 @@ class _NotificationChoices extends StatelessWidget {
             [context.t('settings.notifyHint'), ...notes].join('\n'),
             style: TextStyle(fontSize: 12, color: c.muted),
           ),
+        ),
+        const SizedBox(height: 20),
+        SectionTitle(context.t('settings.digest')),
+        _Choice<String>(
+          value: push.digest,
+          onChange: push.setDigest,
+          options: [for (final d in Push.digests) (d, context.t('settings.digests.$d'))],
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(context.t('settings.digestHint'), style: TextStyle(fontSize: 12, color: c.muted)),
         ),
       ],
     );
@@ -1636,7 +1926,7 @@ class _PasskeysScreenState extends State<PasskeysScreen> {
             ],
           );
         }
-        return _Page(
+        return SubPage(
           title: context.t('passkey.title'),
           child: RefreshIndicator(
             onRefresh: q.reload,

@@ -7,6 +7,7 @@ import '../state/children.dart';
 import '../util/dates.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
+import '../widgets/gate.dart';
 import '../widgets/query.dart';
 import '../widgets/states.dart';
 import '../widgets/theme.dart';
@@ -84,14 +85,16 @@ class _Range {
 }
 
 class AttendanceScreen extends StatefulWidget {
-  const AttendanceScreen({super.key});
+  const AttendanceScreen({super.key, this.subject});
+
+  /// Only this subject's lessons; every subject when null.
+  final String? subject;
   @override
   State<AttendanceScreen> createState() => _AttendanceScreenState();
 }
 
 class _AttendanceScreenState extends State<AttendanceScreen> {
   _Period _period = _Period.thisWeek;
-  String? _subject;
   int? _childId;
 
   @override
@@ -100,25 +103,20 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     if (_childId != child.id) {
       _childId = child.id;
       _period = _Period.thisWeek;
-      _subject = null;
     }
     final api = context.read<ParentApi>();
     final range = _Range(_period);
 
-    return Query<List<Json>>(
+    final page = Query<List<Json>>(
       cacheKey: 'attendance-lessons:${child.id}:${range.from}:${range.to}',
       load: () => _loadLessons(api, child.id, range.from, range.to),
       builder: (context, q) {
         final all = q.data;
-        final subjects = <String>{for (final r in all ?? const <Json>[]) '${r['subject'] ?? ''}'}.toList()..sort();
-        final rows = _subject == null ? all : all?.where((r) => '${r['subject'] ?? ''}' == _subject).toList();
+        final subject = widget.subject;
+        final rows = subject == null ? all : all?.where((r) => '${r['subject'] ?? ''}' == subject).toList();
         return ListView(
           padding: const EdgeInsets.fromLTRB(0, 16, 0, 24),
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: PageTitle(context.t('nav.attendance')),
-            ),
             PillRow(
               children: [
                 for (final p in _Period.values)
@@ -129,31 +127,23 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   ),
               ],
             ),
-            if (subjects.length > 1) ...[
-              const SizedBox(height: 8),
-              PillRow(
-                children: [
-                  Pill(
-                    label: context.t('grades.allSubjects'),
-                    selected: _subject == null,
-                    onTap: () => setState(() => _subject = null),
-                  ),
-                  for (final s in subjects)
-                    Pill(label: s, selected: s == _subject, onTap: () => setState(() => _subject = s)),
-                ],
-              ),
-            ],
             const SizedBox(height: 12),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: q.error != null && all == null
                   ? ErrorState(error: q.error, onRetry: q.reload)
-                  : _Body(range: range, rows: rows, loading: q.loading, subjectFiltered: _subject != null),
+                  : _Body(range: range, rows: rows, loading: q.loading, subjectFiltered: subject != null),
             ),
+            if (subject == null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: GatePanel(childId: child.id),
+              ),
           ],
         );
       },
     );
+    return SubPage(title: widget.subject ?? context.t('nav.attendance'), subtitle: child.shortName, child: page);
   }
 }
 
@@ -349,7 +339,10 @@ class _Body extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(context.t('attendance.bySubjectHint'), style: TextStyle(fontSize: 12, color: c.muted)),
                 const SizedBox(height: 8),
-                SubjectCompareBars(rows: subjectRows),
+                SubjectCompareBars(
+                  rows: subjectRows,
+                  onTap: (i) => openPage(context, AttendanceScreen(subject: subjectRows[i].name)),
+                ),
               ],
             ),
           ),

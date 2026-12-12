@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../api/parent_api.dart';
@@ -67,7 +69,8 @@ class Children extends ChangeNotifier {
   Future<void> load() async {
     loading = list.isEmpty;
     error = null;
-    notifyListeners();
+    // Not at once: the shell asks for this while it is being built.
+    scheduleMicrotask(notifyListeners);
     try {
       final body = await _api.children();
       final persons = ((body['result'] as Map?)?['persons'] as List?) ?? const [];

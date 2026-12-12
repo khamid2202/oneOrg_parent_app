@@ -17,6 +17,8 @@ class Storage {
   static const language = 'language';
   static const theme = 'theme';
   static const pushMuted = 'push_muted';
+  static const pushDigest = 'push_digest';
+  static const appLock = 'app_lock';
   static const updateSnoozed = 'update_snoozed';
 
   static Future<Storage> open() async {

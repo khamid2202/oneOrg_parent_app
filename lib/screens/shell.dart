@@ -6,24 +6,33 @@ import 'package:provider/provider.dart';
 import '../api/parent_api.dart';
 import '../l10n/l10n.dart';
 import '../state/children.dart';
+import '../state/payments.dart';
 import '../state/push.dart';
 import '../state/query_cache.dart';
 import '../util/dates.dart';
 import '../widgets/common.dart';
+import '../widgets/payment_lock.dart';
 import '../widgets/query.dart';
 import '../widgets/states.dart';
 import '../widgets/theme.dart';
+import 'absence_screen.dart';
 import 'attendance_screen.dart';
+import 'chat_screen.dart';
 import 'grades_screen.dart';
 import 'home_screen.dart';
 import 'more_screens.dart';
+import 'more_tab.dart';
 import 'schedule_screen.dart';
+import 'summary_screen.dart';
 
-/// Unread notifications over all children, for the bell.
+/// Unread notifications (the bell) and chat messages (the Messages tab) over
+/// all children.
 class Unread extends ChangeNotifier {
   Unread(this._api);
   final ParentApi _api;
   int count = 0;
+  int chat = 0;
+  int get total => count + chat;
   Timer? _timer;
 
   void start(List<Child> children) {
@@ -36,15 +45,24 @@ class Unread extends ChangeNotifier {
   }
 
   Future<void> refresh(List<Child> children) async {
-    final counts = await Future.wait(
-      children.map(
-        (c) => _api
-            .unreadCount(c.id)
-            .then((r) => (r['unread_count'] as num?)?.toInt() ?? 0)
-            .catchError((Object _) => 0),
+    final (counts, inChats) = await (
+      Future.wait(
+        children.map(
+          (c) => _api
+              .unreadCount(c.id)
+              .then((r) => (r['unread_count'] as num?)?.toInt() ?? 0)
+              .catchError((Object _) => 0),
+        ),
       ),
-    );
+      _api
+          .chatThreads()
+          .then((r) => (r['result'] as List? ?? const [])
+              .fold<int>(0, (n, t) => n + (((t as Map)['unread_count'] as num?)?.toInt() ?? 0)))
+          // No chat on this server, or offline.
+          .catchError((Object _) => 0),
+    ).wait;
     count = counts.fold(0, (a, b) => a + b);
+    chat = inChats;
     notifyListeners();
   }
 
@@ -52,6 +70,7 @@ class Unread extends ChangeNotifier {
     _timer?.cancel();
     _timer = null;
     count = 0;
+    chat = 0;
   }
 
   @override
@@ -64,8 +83,8 @@ class Unread extends ChangeNotifier {
 class Shell extends StatefulWidget {
   const Shell({super.key});
 
-  /// Asks the open shell to show a tab (2 = grades, 3 = attendance), for pages
-  /// pushed over it, such as the inbox, that link to a tab.
+  /// Asks the open shell to show a tab ([kTabGrades]…), for what isn't the
+  /// shell itself but links to a tab.
   static final tabRequest = ValueNotifier<int?>(null);
 
   @override
@@ -87,11 +106,12 @@ class _ShellState extends State<Shell> {
     _push.onMessage = _onPush;
     Shell.tabRequest.addListener(_onTabRequest);
     _unread.addListener(_onUnread);
-    _lastUnread = _unread.count;
+    _lastUnread = _unread.total;
     _lifecycle = AppLifecycleListener(onResume: _onResume);
     children.load().then((_) {
       if (!mounted) return;
       context.read<Unread>().start(children.list);
+      context.read<Payments>().start([for (final c in children.list) c.id]);
       _push.enableFor([for (final c in children.list) c.id]);
       // Only now can a tapped push pick its child; one that came earlier waited.
       _push.onOpen = _openFromPush;
@@ -114,15 +134,17 @@ class _ShellState extends State<Shell> {
   void _onResume() {
     if (!mounted) return;
     context.read<QueryCache>().refresh();
-    _unread.refresh(context.read<Children>().list);
+    final children = context.read<Children>().list;
+    _unread.refresh(children);
+    context.read<Payments>().refresh([for (final c in children) c.id]);
     // Rebuilds the tabs if the day changed.
     setState(() {});
   }
 
   /// New notifications mean new grades, attendance… also without push.
   void _onUnread() {
-    final more = _unread.count > _lastUnread;
-    _lastUnread = _unread.count;
+    final more = _unread.total > _lastUnread;
+    _lastUnread = _unread.total;
     if (more && mounted) context.read<QueryCache>().refresh();
   }
 
@@ -136,37 +158,53 @@ class _ShellState extends State<Shell> {
     context.read<QueryCache>().refresh();
   }
 
-  /// A push was tapped: switch to that child and show their notifications.
-  void _openFromPush(int? personId) {
+  /// A push was tapped: switch to that child and show what it is about.
+  void _openFromPush(PushTap tap) {
     if (!mounted) return;
     final children = context.read<Children>();
-    if (personId != null && children.list.any((c) => c.id == personId)) {
-      children.select(personId);
-    }
+    final personId = tap.personId;
+    final known = personId != null && children.list.any((c) => c.id == personId);
+    if (known) children.select(personId);
     _onPush(personId);
     Navigator.of(context).popUntil((r) => r.isFirst);
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()),
-    );
+    _goTo(tap.type == 'chat' ? kTabMessages : 0);
+    // Home says it all: the warning, or that the app is closed.
+    if (tap.type == 'payment') return;
+    if (known && tap.type != 'chat' && context.read<Payments>().of(personId).locked) {
+      if (tap.type.startsWith('absence')) openPage(context, const AbsenceScreen());
+      return;
+    }
+    switch (tap.type) {
+      case 'chat':
+        if (known) openPage(context, ChatScreen(personId: personId));
+      case 'weekly' || 'daily':
+        openPage(context, const SummaryScreen());
+      case 'gate':
+        openPage(context, const AttendanceScreen());
+      default:
+        openPage(context, const NotificationsScreen());
+    }
   }
 
-  /// A push arrived: the bell and that child's inbox are out of date.
+  /// A push arrived: the badge, that child's inbox and the chats are out of date.
   void _onPush(int? personId) {
     if (!mounted) return;
     final children = context.read<Children>().list;
     context.read<Unread>().refresh(children);
+    context.read<Payments>().refresh([for (final c in children) c.id]);
     // The inbox holds every child's notifications, so any push makes it stale.
-    context.read<QueryCache>()
-      ..remove(NotificationsScreen.cacheKey)
-      ..refresh();
+    context.read<QueryCache>().refresh();
   }
 
   void _goTo(int tab) => setState(() => _tab = tab);
+
+  static Widget _badge(int unread, Widget icon) => Badge(isLabelVisible: unread > 0, label: Text(unread > 99 ? '99+' : '$unread'), child: icon);
 
   @override
   Widget build(BuildContext context) {
     final children = context.watch<Children>();
     final child = children.child;
+    final unread = context.watch<Unread>();
 
     Widget body;
     if (children.loading) {
@@ -179,12 +217,14 @@ class _ShellState extends State<Shell> {
         icon: Icons.family_restroom,
       );
     } else {
+      final payment = context.watch<Payments>().of(child.id);
+      final closed = payment.locked ? PaymentLocked(key: ValueKey(child.id), child: child, status: payment) : null;
       final pages = [
-        HomeScreen(onOpen: _goTo),
-        const ScheduleScreen(),
-        const GradesScreen(),
-        const AttendanceScreen(),
-        const SettingsScreen(inTab: true),
+        closed ?? HomeScreen(onOpen: _goTo),
+        closed ?? const ScheduleScreen(),
+        closed ?? const GradesScreen(),
+        const ChatsTab(),
+        const MoreTab(),
       ];
       body = IndexedStack(
         // A new day starts the tabs afresh: their date ranges follow today.
@@ -200,8 +240,8 @@ class _ShellState extends State<Shell> {
       (Icons.home_outlined, Icons.home, 'nav.home'),
       (Icons.calendar_month_outlined, Icons.calendar_month, 'nav.schedule'),
       (Icons.star_outline, Icons.star, 'nav.grades'),
-      (Icons.event_available_outlined, Icons.event_available, 'nav.attendanceTab'),
-      (Icons.settings_outlined, Icons.settings, 'nav.settings'),
+      (Icons.chat_bubble_outline, Icons.chat_bubble, 'nav.messages'),
+      (Icons.menu, Icons.menu, 'nav.more'),
     ];
 
     return PopScope(
@@ -215,7 +255,15 @@ class _ShellState extends State<Shell> {
           titleSpacing: 16,
           toolbarHeight: 60,
           title: const ChildSwitcher(),
-          actions: const [BellButton(), SizedBox(width: 8)],
+          actions: [
+            if (child != null)
+              IconButton(
+                tooltip: context.t('nav.notifications'),
+                onPressed: () => openPage(context, const NotificationsScreen()),
+                icon: _badge(unread.count, const Icon(Icons.notifications_none_rounded)),
+              ),
+            const SizedBox(width: 4),
+          ],
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(1),
             child: Divider(height: 1, thickness: 1, color: context.c.line),
@@ -229,34 +277,15 @@ class _ShellState extends State<Shell> {
             selectedIndex: _tab,
             onDestinationSelected: _goTo,
             destinations: [
-              for (final (icon, selected, key) in tabs)
+              for (final (i, (icon, selected, key)) in tabs.indexed)
                 NavigationDestination(
-                  icon: Icon(icon),
-                  selectedIcon: Icon(selected),
+                  icon: _badge(i == kTabMessages ? unread.chat : 0, Icon(icon)),
+                  selectedIcon: _badge(i == kTabMessages ? unread.chat : 0, Icon(selected)),
                   label: context.t(key),
                 ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class BellButton extends StatelessWidget {
-  const BellButton({super.key});
-  @override
-  Widget build(BuildContext context) {
-    final unread = context.watch<Unread>().count;
-    return IconButton(
-      tooltip: context.t('nav.notifications'),
-      onPressed: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()),
-      ),
-      icon: Badge(
-        isLabelVisible: unread > 0,
-        label: Text(unread > 99 ? '99+' : '$unread'),
-        child: const Icon(Icons.notifications_none),
       ),
     );
   }

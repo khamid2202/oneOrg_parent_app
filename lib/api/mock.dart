@@ -9,10 +9,32 @@ import '../util/dates.dart';
 /// (`--dart-define=MOCK=true`). Shapes follow oneorg-backend/docs/parent/*.md.
 /// Any login works. Ported from the web app's src/api/mock.js.
 class MockAdapter implements HttpClientAdapter {
+  /// `ok`, `warned` or `locked` per child.
+  static final paymentStates = {100: 'warned'};
+
+  static const _openWhenLocked = [
+    '/parent/auth/', '/parent/persons/accessible', '/parent/payment-status', '/parent/invoices', //
+    '/parent/absences', '/parent/chat/', '/parent/notifications/device-token',
+  ];
+
   @override
   Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
     await Future<void>.delayed(const Duration(milliseconds: 250));
+    final photo = RegExp(r'/parent/chat/photos/(\d+)').firstMatch(options.path);
+    if (photo != null) return ResponseBody.fromBytes(_photoBytes, 200);
+    final form = options.data;
+    if (form is FormData) options.data = {for (final f in form.fields) f.key: f.value, 'photo': true};
     final body = options.data is Map ? (options.data as Map).cast<String, dynamic>() : <String, dynamic>{};
+    final child = int.tryParse('${options.queryParameters['person_id'] ?? ''}');
+    if (paymentStates[child] == 'locked' && !_openWhenLocked.any(options.path.startsWith)) {
+      return ResponseBody.fromString(
+        jsonEncode({'ok': false, 'code': 'PAYMENT_LOCKED', 'message': 'Locked'}),
+        403,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+    }
     final data = _route(options.method.toLowerCase(), options.path, options.queryParameters, body);
     return ResponseBody.fromString(
       jsonEncode(data ?? {'message': 'No mock for ${options.method} ${options.path}'}),
@@ -214,6 +236,113 @@ var _notifications = <Map<String, dynamic>>[
     'created_at': '${_d(-9)}T09:00:00.000Z'},
 ];
 
+final _chats = <int, List<Map<String, dynamic>>>{
+  100: [
+    for (var i = 1; i <= 70; i++)
+      _chat(i, teacher: i % 3 != 0, body: i == 70 ? 'Ertaga sport formasini olib kelsin.' : 'Xabar $i',
+          at: DateTime.now().subtract(Duration(hours: (70 - i) * 5, minutes: 7))),
+  ],
+  101: [],
+};
+final _chatRead = <int, int>{100: 68, 101: 0};
+final _chatMuted = <int>{};
+
+Map<String, dynamic> _chat(int id, {required bool teacher, required String body, bool photo = false, DateTime? at, String? clientId}) => {
+      'id': id, 'client_id': clientId ?? 'mock-$id', 'mine': !teacher, 'sender_side': teacher ? 'teacher' : 'parent',
+      'sender_name': teacher ? 'Nodira Saidova' : 'Olim Valiyev', 'sender_relation': teacher ? null : 'father',
+      'body': body, 'has_photo': photo, 'created_at': (at ?? DateTime.now()).toUtc().toIso8601String(),
+    };
+
+/// A 1×1 PNG.
+final _photoBytes = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+
+Map<String, dynamic>? _chatRoute(String method, String url, int personId, Map<String, dynamic> q, Map<String, dynamic> body) {
+  if (url == '/parent/chat/threads') {
+    return {
+      'ok': true,
+      'result': [
+        for (final p in _persons)
+          () {
+            final id = p['id'] as int;
+            final rows = _chats[id]!;
+            return {
+              'person_id': id, 'full_name': p['full_name'], 'picture': null,
+              'class_name': ((p['groups'] as List).first as Map)['class_pair_compact'],
+              'can_write': true, 'blocked_reason': null,
+              'teachers': [{'user_id': 1, 'full_name': 'Nodira Saidova', 'main': true}],
+              'unread_count': rows.where((m) => m['mine'] != true && (m['id'] as int) > _chatRead[id]!).length,
+              'muted': _chatMuted.contains(id), 'last_message': rows.lastOrNull,
+            };
+          }(),
+      ],
+    };
+  }
+  final rows = _chats[personId];
+  if (rows == null) return null;
+  if (url == '/parent/chat/read') {
+    _chatRead[personId] = body['last_message_id'] as int;
+    return {'ok': true};
+  }
+  if (url == '/parent/chat/mute') {
+    body['muted'] == true ? _chatMuted.add(personId) : _chatMuted.remove(personId);
+    return {'ok': true};
+  }
+  if (url == '/parent/chat/photos') {
+    final row = _chat(rows.length + 1, teacher: false, body: '', photo: true, clientId: '${body['client_id']}');
+    rows.add(row);
+    return {'ok': true, 'result': row};
+  }
+  if (url != '/parent/chat/messages') return null;
+  if (method == 'post') {
+    final row = _chat(rows.length + 1, teacher: false, body: '${body['body']}', clientId: '${body['client_id']}');
+    rows.add(row);
+    // The teacher answers, to see the open chat pick it up.
+    Future.delayed(const Duration(seconds: 5), () => rows.add(_chat(rows.length + 1, teacher: true, body: 'Rahmat, tushundim.')));
+    return {'ok': true, 'result': row};
+  }
+  final before = q['before_id'] as int?, after = q['after_id'] as int?;
+  final match = rows.where((m) => (before == null || (m['id'] as int) < before) && (after == null || (m['id'] as int) > after)).toList();
+  final limit = _limit(q, 50);
+  final more = match.length > limit;
+  return {
+    'ok': true,
+    'meta': {'has_more': more, 'seen_message_id': rows.where((m) => m['mine'] != true).lastOrNull?['id']},
+    'result': after != null ? match.take(limit).toList() : match.skip(more ? match.length - limit : 0).toList(),
+  };
+}
+
+List<Map<String, dynamic>> _homework(int personId, Map<String, dynamic> q) => [
+      for (final (i, (set, due, title, text)) in [
+        (-1, 1, '24-mashq, 3–8 misollar', 'Yechimni daftarga toʻliq yozing.'),
+        (0, 2, 'Nyutonning ikkinchi qonuni boʻyicha referat', 'Kamida 2 bet. Manbalarni koʻrsating.'),
+        (0, 1, 'Unit 5 vocabulary', ''),
+        (-1, 4, 'Temuriylar davri: savollarga javob', '112-bet, 1–6 savollar.'),
+        (-6, -4, '17-mashq', 'Hammasi.'),
+        (-8, -5, 'Hujayra tuzilishi rasmi', ''),
+      ].indexed)
+        {
+          'id': i + 1, 'lesson_instance_id': 50000 + i, 'subject_id': _subjects[i % 6].$1, 'subject': _subjects[i % 6].$2,
+          'teacher': _subjects[i % 6].$3, 'date': _d(set), 'due_date': _d(due), 'title': title,
+          'description': text.isEmpty ? null : text,
+          'attachments': i == 1 ? [{'name': 'namuna.pdf', 'url': 'https://example.com/namuna.pdf'}] : <Object>[],
+        },
+    ];
+
+List<Map<String, dynamic>> _gate(Map<String, dynamic> q) => [
+      for (var o = 0; o > -7; o--)
+        if (_weekday(_d(o)) != 0 && _d(o).compareTo('${q['from']}') >= 0)
+          {
+            'date': _d(o), 'arrived_at': '08:${(12 - o * 3).toString().padLeft(2, '0')}',
+            'left_at': o == 0 ? null : '15:${(40 + o).toString()}', 'inside': o == 0, 'passes': <Object>[],
+          },
+    ];
+
+final _absences = <Map<String, dynamic>>[
+  {'id': 1, 'start_date': _d(-12), 'end_date': _d(-11), 'reason': 'sick', 'note': 'Isitmasi bor', 'reporter_name': 'Olim Valiyev',
+    'reporter_relation': 'father', 'created_at': '${_d(-12)}T03:00:00.000Z', 'cancelled_at': null, 'seen_at': '${_d(-12)}T04:00:00.000Z'},
+];
+
 List<Map<String, dynamic>> _ranked(List<Map<String, dynamic>> rows, String by) {
   rows.sort((a, b) => (b[by] as num).compareTo(a[by] as num));
   return [for (var i = 0; i < rows.length; i++) {'is_current_student': false, 'picture': null, ...rows[i], 'rank': i + 1}];
@@ -231,6 +360,23 @@ Map<String, dynamic>? _route(String method, String url, Map<String, dynamic> q, 
   if (url == '/parent/schedule') return {'ok': true, 'result': {'date': q['date'], 'lessons': _lessons(personId, '${q['date']}')}};
   if (url == '/parent/attendance') return _attendance(personId, q);
   if (url == '/parent/grades') return _grades(personId, q);
+  if (url == '/parent/points/dollars') {
+    return {
+      'ok': true,
+      'meta': {'balance_dollars': 36.54, 'total': 6},
+      'result': [
+        for (final (i, (kind, dollars, text)) in const [
+          ('spent', -5, 'Daftar'),
+          ('behavior', 2, 'Boshqalarga yordam berdi'),
+          ('grades', 4.2, null),
+          ('behavior', -2, 'Maktab qoidasini buzdi'),
+          ('point', 0.5, 'Mathematics · Olympiad'),
+          ('grades', 36.84, '02.09–07.10'),
+        ].indexed)
+          {'id': i, 'kind': kind, 'dollars': dollars, 'date': _d(-i * 3), 'text': text},
+      ],
+    };
+  }
   if (url == '/parent/points/progress') {
     final rows = _pointRows(personId).reversed.toList();
     return {
@@ -241,7 +387,7 @@ Map<String, dynamic>? _route(String method, String url, Map<String, dynamic> q, 
   }
   if (url == '/parent/points') {
     final rows = _pointRows(personId);
-    return {'ok': true, 'meta': {'total': rows.length, 'total_points': 0}, 'points': rows.take(_limit(q, 20)).toList()};
+    return {'ok': true, 'meta': {'total': rows.length, 'total_points': rows.fold<num>(0, (s, r) => s + (r['points'] as num))}, 'points': rows.take(_limit(q, 20)).toList()};
   }
   if (url == '/parent/ranking') {
     final all = _ranked([
@@ -283,6 +429,79 @@ Map<String, dynamic>? _route(String method, String url, Map<String, dynamic> q, 
           .where((i) => '${i['end_date']}'.compareTo('${q['from']}') >= 0 && '${i['start_date']}'.compareTo('${q['to']}') <= 0)
           .toList(),
     };
+  }
+  if (url.startsWith('/parent/chat/')) return _chatRoute(method, url, personId, q, body);
+  if (url == '/parent/homework') return {'ok': true, 'result': _homework(personId, q)};
+  if (url == '/parent/gate') return {'ok': true, 'result': personId == 100 ? _gate(q) : <Object>[]};
+  if (url == '/parent/summary') {
+    final past = '${q['from']}'.compareTo(_d(-7)) < 0;
+    return {
+      'ok': true,
+      'meta': {'from': q['from'], 'to': q['to']},
+      'result': {
+        'attendance': {'present': past ? 5 : 4, 'late': past ? 0 : 1, 'absent': past ? 1 : 0, 'excused': 0},
+        'lessons': 18, 'average_score': past ? 71.4 : 78.2, 'previous_average': past ? 74.0 : 71.4,
+        'best_subject': {'subject': 'Physics', 'average': 91.5}, 'weakest_subject': {'subject': 'Mathematics', 'average': 58.0},
+        'points': 12, 'behavior': {'positive': 3, 'negative': 1}, 'homework': 7,
+      },
+    };
+  }
+  if (url == '/parent/payment-status') {
+    final state = MockAdapter.paymentStates[personId] ?? 'ok';
+    final owes = state != 'ok';
+    final now = DateTime.now();
+    return {
+      'ok': true,
+      'result': {
+        'state': state, 'warning_day': 15, 'lock_day': 21,
+        'lock_date': state == 'warned' ? _d(6) : null, 'days_left': state == 'warned' ? 6 : null,
+        'extra_time_until': null, 'owed': owes ? 1250000 : 0,
+        'months': [if (owes) {'year': now.year, 'month': now.month, 'left': 1250000}],
+      },
+    };
+  }
+  if (url == '/parent/invoices') {
+    final now = DateTime.now();
+    Map<String, dynamic> invoice(int ago, Map<String, dynamic> rest) {
+      final month = DateTime(now.year, now.month - ago);
+      return {
+        'id': 50 - ago, 'year': month.year, 'month': month.month, 'description': 'Tuition', 'category': 'tuition_fee',
+        'subtotal': 2500000, 'required': 2500000, 'discount_percent': 0, 'paid': 2500000, 'left': 0, 'status': 'Paid',
+        'payments': <Object>[], ...rest,
+      };
+    }
+
+    Map<String, dynamic> payment(int id, int day, int amount, String method) => {
+          'id': id, 'date': _d(day), 'amount': amount, 'method': method, 'is_refund': amount < 0,
+          'received_at': '${_d(day)}T05:14:09.000Z',
+        };
+    return {
+      'ok': true, 'enabled': true, 'meta': {'total': 5, 'left': 3750000},
+      'result': [
+        invoice(-1, {'paid': 0, 'left': 2500000, 'status': 'Not Paid'}),
+        invoice(0, {'paid': 1250000, 'left': 1250000, 'status': 'Partially Paid', 'payments': [payment(3004, -3, 1250000, 'cash')]}),
+        invoice(1, {'required': 2250000, 'discount_percent': 10, 'paid': 2250000, 'payments': [
+          payment(3002, -36, 2500000, 'card'), payment(3003, -35, -250000, 'cash'),
+        ]}),
+        invoice(1, {'id': 60, 'category': 'dorm_fee', 'description': 'Dormitory', 'subtotal': 800000, 'required': 800000,
+          'paid': 800000, 'payments': [payment(3001, -36, 800000, 'E-xazna')]}),
+        invoice(2, {'required': 0, 'discount_percent': 100, 'paid': 0}),
+      ],
+    };
+  }
+  if (url == '/parent/absences') {
+    if (method == 'post') {
+      _absences.insert(0, {
+        'id': _absences.length + 1, 'reporter_name': 'Olim Valiyev', 'reporter_relation': 'father', 'note': null,
+        'created_at': DateTime.now().toUtc().toIso8601String(), 'cancelled_at': null, 'seen_at': null, ...body,
+      });
+      return {'ok': true, 'result': _absences.first};
+    }
+    return {'ok': true, 'result': _absences};
+  }
+  if (url.startsWith('/parent/absences/')) {
+    _absences.removeWhere((a) => url.endsWith('/${a['id']}'));
+    return {'ok': true};
   }
   if (url == '/parent/notifications/unread-count') {
     return {'unread_count': personId == 100 ? _notifications.where((n) => n['is_read'] != true).length : 0};

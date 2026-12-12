@@ -5,14 +5,19 @@ import 'package:provider/provider.dart';
 import '../api/parent_api.dart';
 import '../l10n/l10n.dart';
 import '../state/children.dart';
+import '../state/payments.dart';
 import '../state/query_cache.dart';
 import '../util/dates.dart';
 import '../widgets/common.dart';
+import '../widgets/gate.dart';
+import '../widgets/payment_lock.dart';
 import '../widgets/query.dart';
 import '../widgets/states.dart';
 import '../widgets/theme.dart';
+import 'attendance_screen.dart';
 import 'dashboard.dart';
 import 'grades_screen.dart';
+import 'homework_screen.dart';
 import 'more_screens.dart';
 import '../widgets/charts.dart';
 
@@ -20,7 +25,7 @@ typedef Json = Map<String, dynamic>;
 
 /// Tab indexes in [Shell].
 const kTabGrades = 2;
-const kTabAttendance = 3;
+const kTabMessages = 3;
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.onOpen});
@@ -33,6 +38,7 @@ class HomeScreen extends StatelessWidget {
       onRefresh: () async {
         // Drop what this screen shows so every card loads again.
         context.read<QueryCache>().clear();
+        context.read<Payments>().refresh([for (final c in children.list) c.id]);
         await children.load();
       },
       child: ListView(
@@ -40,6 +46,7 @@ class HomeScreen extends StatelessWidget {
         children: [
           PageTitle(Fmt(context.lang).dayLong(DateTime.now())),
           const SizedBox(height: 12),
+          const PaymentNotices(),
           if (children.child case final c?) ChildSummary(key: ValueKey(c.id), child: c, onOpen: onOpen),
         ],
       ),
@@ -61,7 +68,7 @@ class ChildSummary extends StatelessWidget {
     final id = child.id;
     final now = DateTime.now();
 
-    void push(Widget screen) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    void push(Widget screen) => openPage(context, screen);
 
     // This week and last, in one request.
     final monday = WeekStats.mondayOf(now);
@@ -95,8 +102,9 @@ class ChildSummary extends StatelessWidget {
               _TodayCard(child: child, attendanceQ: attendanceQ, status: status, reason: attendance?['reason']),
               if (watch.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                _WatchCard(rows: watch, onTap: () => onOpen(kTabAttendance)),
+                _WatchCard(rows: watch, onTap: () => push(const AttendanceScreen())),
               ],
+              _HomeworkCard(childId: id),
               const SizedBox(height: 20),
               if (gradesQ.loading)
                 const LoadingState(padding: 0)
@@ -190,6 +198,18 @@ class _TodayCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text('$reason', style: const TextStyle(fontSize: 14, color: soft)),
               ],
+              GateQuery(
+                childId: child.id,
+                builder: (context, days) {
+                  final now = days.where((d) => d['date'] == day).firstOrNull;
+                  if (now == null) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(gateLine(context, now),
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white)),
+                  );
+                },
+              ),
               if (progress != null && !(free && status == null)) ...[
                 const SizedBox(height: 6),
                 Text(context.t(progress.key, progress.values), style: const TextStyle(fontSize: 14, color: Colors.white)),
@@ -246,6 +266,37 @@ class _WatchCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What is still to be done, the nearest first; nothing when there is none.
+class _HomeworkCard extends StatelessWidget {
+  const _HomeworkCard({required this.childId});
+  final int childId;
+
+  @override
+  Widget build(BuildContext context) => HomeworkQuery(
+    childId: childId,
+    builder: (context, q) {
+      final rows = splitHomework((q.data?['result'] as List? ?? const []).cast<Json>(), today()).ahead;
+      if (rows.isEmpty) return const SizedBox.shrink();
+      void open() => openPage(context, const HomeworkScreen());
+      return Padding(
+        padding: const EdgeInsets.only(top: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _Heading(context.t('homework.title'), onAll: open),
+            PanelList(
+              children: [
+                for (final r in rows.take(3))
+                  HomeworkRow(row: r, day: homeworkDayLabel(context, homeworkDay(r)), onTap: open),
+              ],
+            ),
+          ],
+        ),
+      );
+    },
+  );
 }
 
 class _Heading extends StatelessWidget {
@@ -341,7 +392,7 @@ class _Links extends StatelessWidget {
           hintWidget: attend == null || stats?.attendBefore == null
               ? null
               : DeltaText(now: attend, before: stats?.attendBefore, suffix: '%', level: context.t('dash.same')),
-          onTap: () => onOpen(kTabAttendance),
+          onTap: () => push(const AttendanceScreen()),
         ),
         Query<Json>(
           cacheKey: 'ranking:$id:${day.substring(0, 7)}',
@@ -358,20 +409,6 @@ class _Links extends StatelessWidget {
               hint: rank != null && points > 0
                   ? context.t('home.rank', {'rank': rank, 'total': meta?['total_students']})
                   : null,
-              onTap: () => push(const PointsScreen()),
-            );
-          },
-        ),
-        Query<Json>(
-          cacheKey: 'dollars:$id',
-          // No dates: the all-time sum is the cashier balance, 10 points = $1.
-          load: () => api.points(id, {'limit': 1}),
-          builder: (context, q) {
-            final total = asNum((q.data?['meta'] as Map?)?['total_points']);
-            return _LinkRow(
-              icon: Icons.redeem_outlined,
-              label: context.t('home.dollars'),
-              value: total != null ? _money(total / 10) : pending(q),
               onTap: () => push(const PointsScreen()),
             );
           },
@@ -472,12 +509,4 @@ class _LinkRow extends StatelessWidget {
       ),
     );
   }
-}
-
-/// "$12.5", "-$3", "$1 250"
-String _money(num dollars) {
-  final [whole, cents] = dollars.abs().toStringAsFixed(2).split('.');
-  final grouped = whole.replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ' ');
-  final tail = cents == '00' ? '' : '.${cents.replaceAll(RegExp(r'0$'), '')}';
-  return '${dollars < 0 ? '-' : ''}\$$grouped$tail';
 }

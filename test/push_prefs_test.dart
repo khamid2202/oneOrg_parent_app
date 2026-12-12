@@ -14,9 +14,10 @@ void main() {
     return (Push(ParentApi(ApiClient(storage)), storage), storage);
   }
 
-  test('everything is on by default', () async {
+  test('everything but the daily "present" is on by default', () async {
     final (push, _) = await make({});
-    expect(Push.kinds.every(push.isOn), isTrue);
+    expect(Push.kinds.where((k) => !push.isOn(k)), ['attendance_present']);
+    expect(push.digest, 'weekly');
   });
 
   test('switches are saved on the device, unknown kinds are dropped', () async {
@@ -29,6 +30,15 @@ void main() {
     expect(push.isOn('grade'), isTrue);
 
     await push.setOn('attendance_present', true);
-    expect(storage.getString(Storage.pushMuted), isNull);
+    // All on is a choice too: it must not fall back to the defaults.
+    final again = Push(ParentApi(ApiClient(storage)), storage);
+    expect(again.muted, isEmpty);
+  });
+
+  test('the summary choice is saved, an unknown one is the default', () async {
+    final (push, storage) = await make({'push_digest': 'hourly'});
+    expect(push.digest, 'weekly');
+    await push.setDigest('off');
+    expect(storage.getString(Storage.pushDigest), 'off');
   });
 }

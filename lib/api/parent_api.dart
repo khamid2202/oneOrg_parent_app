@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+
 import 'api_client.dart';
 
 /// Every call the app makes. `personId` is the child (persons.id). See
@@ -44,6 +48,9 @@ class ParentApi {
 
   Future<Map<String, dynamic>> points(int personId, Map<String, Object?> params) =>
       client.get('/parent/points', {'person_id': personId, ...params});
+  /// The Dombit dollars and what changed them.
+  Future<Map<String, dynamic>> dollars(int personId, String language, int limit) =>
+      client.get('/parent/points/dollars', {'person_id': personId, 'language': language, 'limit': limit});
   Future<Map<String, dynamic>> pointsProgress(int personId) =>
       client.get('/parent/points/progress', {'person_id': personId});
   Future<Map<String, dynamic>> ranking(int personId, String from, String to) =>
@@ -57,6 +64,48 @@ class ParentApi {
 
   Future<Map<String, dynamic>> calendar(int personId, String from, String to) =>
       client.get('/parent/calendar', {'person_id': personId, 'from': from, 'to': to});
+
+  /// Homework set or due between [from] and [to].
+  Future<Map<String, dynamic>> homework(int personId, String from, String to) =>
+      client.get('/parent/homework', {'person_id': personId, 'from': from, 'to': to});
+  /// Turnstile passes by day: arrived, left.
+  Future<Map<String, dynamic>> gate(int personId, String from, String to) =>
+      client.get('/parent/gate', {'person_id': personId, 'from': from, 'to': to});
+  Future<Map<String, dynamic>> summary(int personId, String from, String to) =>
+      client.get('/parent/summary', {'person_id': personId, 'from': from, 'to': to});
+
+  Future<Map<String, dynamic>> absences(int personId) =>
+      client.get('/parent/absences', {'person_id': personId});
+  Future<Map<String, dynamic>> reportAbsence(int personId, Map<String, Object?> body) =>
+      client.post('/parent/absences', body: body, query: {'person_id': personId});
+  Future<void> cancelAbsence(int personId, int id) =>
+      client.delete('/parent/absences/$id', query: {'person_id': personId});
+
+  /// `enabled` is false until the school turns tuition on.
+  Future<Map<String, dynamic>> invoices(int personId) =>
+      client.get('/parent/invoices', {'person_id': personId});
+
+  /// `ok`, `warned` or `locked`, and what is owed. Open while locked.
+  Future<Map<String, dynamic>> paymentStatus(int personId) =>
+      client.get('/parent/payment-status', {'person_id': personId});
+
+  /// One chat per child, with the class's homeroom teachers.
+  Future<Map<String, dynamic>> chatThreads() => client.get('/parent/chat/threads');
+  Future<Map<String, dynamic>> chatMessages(int personId, {int? beforeId, int? afterId}) => client.get(
+      '/parent/chat/messages', {'person_id': personId, 'limit': 50, 'before_id': beforeId, 'after_id': afterId});
+  /// Sending again with the same [clientId] never makes a second message.
+  Future<Map<String, dynamic>> sendChatMessage(int personId, String clientId, String body) => client.post(
+      '/parent/chat/messages', body: {'client_id': clientId, 'body': body}, query: {'person_id': personId});
+  Future<Map<String, dynamic>> sendChatPhoto(int personId, String clientId, Uint8List photo) => client.post(
+      '/parent/chat/photos',
+      body: FormData.fromMap({'client_id': clientId, 'file': MultipartFile.fromBytes(photo, filename: 'photo.jpg')}),
+      query: {'person_id': personId});
+  Future<Uint8List> chatPhoto(int personId, int messageId) =>
+      client.bytes('/parent/chat/photos/$messageId', {'person_id': personId});
+  Future<void> markChatRead(int personId, int lastMessageId) => client.post('/parent/chat/read',
+      body: {'last_message_id': lastMessageId}, query: {'person_id': personId});
+  Future<void> muteChat(int personId, bool muted) =>
+      client.patch('/parent/chat/mute', body: {'muted': muted}, query: {'person_id': personId});
 
   Future<Map<String, dynamic>> notifications(int personId) =>
       client.get('/parent/notifications', {'person_id': personId, 'page': 1, 'limit': 30});
@@ -77,6 +126,7 @@ class ParentApi {
     String platform, {
     String? language,
     List<String>? mutedTypes,
+    String? digest,
   }) =>
       client.post(
         '/parent/notifications/device-token',
@@ -85,6 +135,7 @@ class ParentApi {
           'platform': platform,
           'language': ?language,
           'muted_types': ?mutedTypes,
+          'digest': ?digest,
         },
         query: {'person_id': personId},
       );

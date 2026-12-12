@@ -7,10 +7,13 @@ import 'api/api_client.dart';
 import 'api/parent_api.dart';
 import 'api/storage.dart';
 import 'screens/auth_screens.dart';
+import 'screens/lock_screen.dart';
 import 'screens/shell.dart';
+import 'state/app_lock.dart';
 import 'state/app_updates.dart';
 import 'state/auth.dart';
 import 'state/children.dart';
+import 'state/payments.dart';
 import 'state/push.dart';
 import 'state/query_cache.dart';
 import 'state/settings.dart';
@@ -42,8 +45,10 @@ Future<void> main() async {
       ChangeNotifierProvider.value(value: settings),
       ChangeNotifierProvider.value(value: auth),
       ChangeNotifierProvider.value(value: push),
+      ChangeNotifierProvider(create: (_) => AppLock(storage)),
       ChangeNotifierProvider(create: (_) => Children(api, storage)),
       ChangeNotifierProvider(create: (_) => Unread(api)),
+      ChangeNotifierProvider(create: (_) => Payments(api, cache)),
     ],
     child: const ParentsApp(),
   ));
@@ -68,6 +73,7 @@ class ParentsApp extends StatelessWidget {
       locale: Locale(settings.language),
       supportedLocales: const [Locale('uz'), Locale('ru'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: (context, child) => LockGate(child: child!),
       home: const _Root(),
     );
   }
@@ -111,6 +117,9 @@ class _RootState extends State<_Root> {
       // Logged out (or the token expired): forget this family.
       context.read<Children>().reset();
       context.read<Unread>().stop();
+      context.read<Payments>().reset();
+      final lock = context.read<AppLock>();
+      if (lock.enabled) WidgetsBinding.instance.addPostFrameCallback((_) => lock.reset());
     }
     _wasLoggedIn = auth.loggedIn;
     if (!auth.loggedIn) return const LoginScreen();

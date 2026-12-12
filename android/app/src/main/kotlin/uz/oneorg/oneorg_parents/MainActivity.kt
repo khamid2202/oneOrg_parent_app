@@ -1,5 +1,6 @@
 package uz.oneorg.oneorg_parents
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+// A FragmentActivity: the fingerprint prompt (local_auth) needs one.
+class MainActivity : FlutterFragmentActivity()

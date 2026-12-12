@@ -9,7 +9,7 @@ library;
 
 /// What the inbox filters by. Keep in step with the server's notification
 /// types (student-events.notifier.ts); anything else is [other].
-enum NoticeKind { grade, exam, attendance, behavior, point, other }
+enum NoticeKind { grade, exam, attendance, gate, behavior, point, summary, other }
 
 class Notice {
   const Notice({
@@ -60,6 +60,8 @@ class Notice {
       'grade' => NoticeKind.grade,
       'exam' => NoticeKind.exam,
       'attendance' => NoticeKind.attendance,
+      'gate' => NoticeKind.gate,
+      'weekly' || 'daily' => NoticeKind.summary,
       'behavior' => NoticeKind.behavior,
       'point' => NoticeKind.point,
       _ => NoticeKind.other,
@@ -122,6 +124,8 @@ class Notice {
           details: parts,
           positive: _goodBehavior.contains(h) ? true : (_behaviorNote.contains(h) ? false : null),
         );
+      case NoticeKind.gate:
+      case NoticeKind.summary:
       case NoticeKind.other:
         return Notice(kind: kind, headline: headline, details: parts);
     }

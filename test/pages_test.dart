@@ -1,0 +1,341 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:oneorg_parents/api/api_client.dart';
+import 'package:oneorg_parents/api/mock.dart';
+import 'package:oneorg_parents/api/parent_api.dart';
+import 'package:oneorg_parents/api/storage.dart';
+import 'package:oneorg_parents/l10n/l10n.dart';
+import 'package:oneorg_parents/main.dart';
+import 'package:oneorg_parents/screens/more_screens.dart';
+import 'package:oneorg_parents/screens/shell.dart';
+import 'package:oneorg_parents/state/app_lock.dart';
+import 'package:oneorg_parents/state/app_updates.dart';
+import 'package:oneorg_parents/state/auth.dart';
+import 'package:oneorg_parents/state/children.dart';
+import 'package:oneorg_parents/state/payments.dart';
+import 'package:oneorg_parents/state/push.dart';
+import 'package:oneorg_parents/state/query_cache.dart';
+import 'package:oneorg_parents/state/settings.dart';
+import 'package:oneorg_parents/util/dates.dart';
+import 'package:oneorg_parents/widgets/chat_photo.dart';
+import 'package:oneorg_parents/widgets/emoji_panel.dart';
+import 'package:oneorg_parents/widgets/payment_lock.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Hands over [photos] instead of opening the phone's gallery or camera.
+class _Picker extends ImagePickerPlatform {
+  _Picker(this.photos);
+  final List<Uint8List> photos;
+
+  @override
+  Future<List<XFile>> getMultiImageWithOptions({
+    MultiImagePickerOptions options = const MultiImagePickerOptions(),
+  }) async => [for (final p in photos) XFile.fromData(p)];
+
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async => XFile.fromData(photos.first);
+}
+
+final _png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+);
+
+/// Opens every page on a small phone with large text, on the mock data. A row
+/// that doesn't fit, or a crash, fails the test.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  // The real font: the test one is far wider.
+  setUpAll(() async {
+    final font = FontLoader('Onest');
+    for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+      font.addFont(rootBundle.load('assets/fonts/Onest-$weight.ttf'));
+    }
+    await font.load();
+  });
+
+  Future<void> start(WidgetTester tester, String lang) async {
+    await initializeDateFormatting('ru');
+    await initializeDateFormatting('en_US');
+    tester.view
+      ..physicalSize = const Size(360, 640)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    FlutterSecureStorage.setMockInitialValues({'parents_token': 'mock'});
+    SharedPreferences.setMockInitialValues({'language': lang});
+    final storage = (await tester.runAsync(Storage.open))!;
+    final client = ApiClient(storage)
+      ..dio.httpClientAdapter = MockAdapter()
+      ..dio.interceptors.removeWhere((i) => i is LogInterceptor);
+    final api = ParentApi(client);
+    final cache = QueryCache();
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        Provider.value(value: storage),
+        Provider.value(value: api),
+        Provider.value(value: cache),
+        Provider(create: (_) => AppUpdates(storage)),
+        ChangeNotifierProvider(create: (_) => Settings(storage)),
+        ChangeNotifierProvider(create: (_) => Auth(api, storage, cache)),
+        ChangeNotifierProvider(create: (_) => Push(api, storage)),
+        ChangeNotifierProvider(create: (_) => AppLock(storage)),
+        ChangeNotifierProvider(create: (_) => Children(api, storage)),
+        ChangeNotifierProvider(create: (_) => Unread(api)),
+        ChangeNotifierProvider(create: (_) => Payments(api, cache)),
+      ],
+      child: const ParentsApp(),
+    ));
+  }
+
+  // Not pumpAndSettle: spinners and polls never settle.
+  Future<void> wait(WidgetTester tester, [int seconds = 2]) async {
+    for (var i = 0; i < seconds * 5; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+  }
+
+  Future<void> scroll(WidgetTester tester) async {
+    for (var i = 0; i < 5; i++) {
+      await tester.drag(find.byType(Scrollable).hitTestable().first, const Offset(0, -400), warnIfMissed: false);
+      await wait(tester, 1);
+    }
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    await tester.tap(find.byType(BackButton));
+    await wait(tester, 1);
+  }
+
+  for (final lang in ['uz', 'ru', 'en']) {
+    testWidgets('every page opens ($lang)', (tester) async {
+      await start(tester, lang);
+      await wait(tester, 3);
+      expect(find.text(tr(lang, 'homework.title')), findsWidgets);
+      await scroll(tester);
+      for (final tab in ['nav.schedule', 'nav.grades', 'nav.messages']) {
+        await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tr(lang, tab))));
+        await wait(tester);
+        if (tab != 'nav.messages') await scroll(tester);
+      }
+
+      expect(find.text('Nodira Saidova'), findsWidgets);
+      await tester.tap(find.text('Nodira Saidova').first);
+      await wait(tester);
+      // The mock data is shared: later languages find more messages below it.
+      if (lang == 'uz') expect(find.text('Ertaga sport formasini olib kelsin.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Salom $lang');
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.send_rounded));
+      await wait(tester, 1);
+      expect(find.text('Salom $lang'), findsOneWidget);
+
+      await tester.tap(find.byTooltip(tr(lang, 'chat.emojis')));
+      await wait(tester, 1);
+      await tester.tap(find.text('🙏'));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.send_rounded));
+      await wait(tester, 1);
+      expect(find.text('🙏'), findsNWidgets(2)); // the message and the panel
+      await tester.tap(find.byTooltip(tr(lang, 'chat.keyboard')));
+      await wait(tester, 1);
+      expect(find.byType(EmojiPanel), findsNothing);
+
+      ImagePickerPlatform.instance = _Picker([_png]);
+      await tester.tap(find.byTooltip(tr(lang, 'chat.photo')));
+      await wait(tester, 1);
+      await tester.tap(find.text(tr(lang, 'chat.gallery')));
+      await wait(tester, 1);
+      await tester.tap(find.widgetWithText(FilledButton, tr(lang, 'chat.send')));
+      await wait(tester, 2);
+      expect(find.byType(ChatPhoto), findsWidgets);
+      // The mock teacher answers; the poll brings it in.
+      await wait(tester, 10);
+      expect(find.text('Rahmat, tushundim.'), findsWidgets);
+      await close(tester);
+
+      // The bell: the notifications, apart from the chats.
+      expect(find.text('Parent meeting'), findsNothing);
+      await tester.tap(find.byIcon(Icons.notifications_none_rounded));
+      await wait(tester);
+      expect(find.text('Parent meeting'), findsOneWidget);
+      expect(find.text('Nodira Saidova').hitTestable(), findsNothing);
+      // The mock data is shared, so a later language may find them read.
+      if (find.byIcon(Icons.done_all).evaluate().isNotEmpty) await tester.tap(find.byIcon(Icons.done_all));
+      await wait(tester, 1);
+      expect(find.byIcon(Icons.done_all), findsNothing);
+      await close(tester);
+
+      for (final page in [
+        'nav.attendance',
+        'homework.title',
+        'summary.title',
+        'nav.exams',
+        'nav.points',
+        'nav.calendar',
+        'absence.title',
+        'tuition.title',
+        'nav.settings',
+      ]) {
+        await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tr(lang, 'nav.more'))));
+        await wait(tester, 1);
+        final row = find.widgetWithText(ListTile, tr(lang, page));
+        await tester.ensureVisible(row);
+        await tester.pump();
+        await tester.tap(row);
+        await wait(tester);
+        expect(find.byType(BackButton), findsOneWidget, reason: page);
+        if (page == 'nav.exams') {
+          // Closed at first; a tap opens the subjects.
+          expect(find.text('Physics'), findsNothing);
+          await tester.tap(find.text('Term 1 Finals'));
+          await wait(tester, 1);
+          expect(find.text('Physics'), findsOneWidget);
+        }
+        if (page == 'nav.points') {
+          expect(find.text(r'$36.54'), findsOneWidget);
+          await tester.scrollUntilVisible(find.text(r'-$5'), 100, scrollable: find.byType(Scrollable).hitTestable().first);
+          expect(find.text(tr(lang, 'points.kind.spent')), findsOneWidget);
+        }
+        await scroll(tester);
+        await close(tester);
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    });
+  }
+
+  test('the calendar lists only what is not over', () {
+    final events = [
+      {'key': 'past', 'start_date': '2026-12-10', 'end_date': '2026-12-11'},
+      {'key': 'running', 'start_date': '2026-12-10', 'end_date': '2026-12-12'},
+      {'key': 'today', 'start_date': '2026-12-12'},
+      {'key': 'ahead', 'start_date': '2026-12-18', 'end_date': '2026-12-18'},
+    ];
+    expect(CalendarScreen.notOver(events, '2026-12-12').map((e) => e['key']), ['running', 'today', 'ahead']);
+  });
+
+  testWidgets('an absence is sent, listed and taken back', (tester) async {
+    await start(tester, 'en');
+    await wait(tester, 3);
+    await tester.tap(find.text('More'));
+    await wait(tester, 1);
+    await tester.ensureVisible(find.text('Report an absence'));
+    await tester.tap(find.text('Report an absence'));
+    await wait(tester);
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await wait(tester, 1);
+      await tester.tap(f);
+      await wait(tester);
+    }
+
+    await tap(find.text('Send to the class teacher'));
+    expect(find.text('Choose a reason.'), findsOneWidget);
+    await tap(find.text('Travel'));
+    await tap(find.text('Send to the class teacher'));
+    expect(find.textContaining('· Travel', skipOffstage: false), findsOneWidget);
+    await wait(tester, 5);
+    await tap(find.byIcon(Icons.close, skipOffstage: false).first);
+    await tester.tap(find.widgetWithText(TextButton, 'Take back'));
+    await wait(tester);
+    expect(find.textContaining('· Travel', skipOffstage: false), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  for (final lang in ['uz', 'ru', 'en']) {
+    testWidgets('unpaid tuition warns, then closes one child until it is paid ($lang)', (tester) async {
+      String t(String key) => tr(lang, key);
+      addTearDown(() => MockAdapter.paymentStates[100] = 'warned');
+      MockAdapter.paymentStates[100] = 'warned';
+      Future<void> tab(String key) async {
+        await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(t(key))));
+        await wait(tester);
+      }
+
+      Future<void> tap(Finder f) async {
+        await tester.ensureVisible(f);
+        await wait(tester, 1);
+        await tester.tap(f);
+        await wait(tester);
+      }
+
+      await start(tester, lang);
+      await wait(tester, 3);
+      expect(find.byType(PaymentNotice), findsOneWidget);
+      expect(find.textContaining('1 250 000'), findsOneWidget);
+      await tap(find.byType(PaymentNotice));
+      expect(find.text(t('tuition.section.due')), findsOneWidget);
+
+      // A paid month, its payments, and one receipt.
+      final card = find.textContaining(t('tuition.method.card'));
+      final now = DateTime.now();
+      await tap(find.text(Fmt(lang).month(DateTime(now.year, now.month - 1)), skipOffstage: false).first);
+      await tap(card);
+      expect(find.text('Valiyev Ali Olimovich'), findsOneWidget);
+      expect(find.text('3002', skipOffstage: false), findsOneWidget);
+      await scroll(tester);
+      await close(tester);
+
+      // An admin locks while the parent is in the app: a closed page says so.
+      await close(tester);
+      await tab('nav.more');
+      await tap(find.widgetWithText(ListTile, t('homework.title')));
+      MockAdapter.paymentStates[100] = 'locked';
+      tester.element(find.byType(BackButton)).read<QueryCache>().refresh();
+      await wait(tester, 3);
+      expect(find.text(t('errors.paymentLocked')), findsOneWidget);
+      await close(tester);
+
+      expect(find.widgetWithText(ListTile, t('homework.title')), findsNothing);
+      expect(find.widgetWithText(ListTile, t('tuition.title')), findsOneWidget);
+      expect(find.widgetWithText(ListTile, t('absence.title')), findsOneWidget);
+      for (final closed in ['nav.schedule', 'nav.grades', 'nav.home']) {
+        await tab(closed);
+        expect(find.byType(PaymentLocked), findsOneWidget, reason: closed);
+      }
+      await scroll(tester);
+      await tester.drag(find.byType(Scrollable).hitTestable().first, const Offset(0, 2000));
+      await wait(tester, 1);
+      Future<void> tapBelow(String key) async {
+        await tester.scrollUntilVisible(find.text(t(key)), 100, scrollable: find.byType(Scrollable).hitTestable().first);
+        await tap(find.text(t(key)));
+      }
+
+      await tapBelow('payment.chat');
+      expect(find.byType(TextField), findsOneWidget);
+      await close(tester);
+
+      // The sister is not affected.
+      final children = tester.element(find.byType(NavigationBar)).read<Children>()..select(101);
+      await wait(tester, 3);
+      expect(find.byType(PaymentLocked), findsNothing);
+      expect(find.byType(PaymentNotice), findsOneWidget);
+      children.select(100);
+      await wait(tester);
+
+      await tapBelow('payment.check');
+      expect(find.text(t('payment.stillLocked')), findsOneWidget);
+      MockAdapter.paymentStates[100] = 'ok';
+      // By itself, within a minute.
+      await wait(tester, 63);
+      expect(find.byType(PaymentLocked), findsNothing);
+      expect(find.byType(PaymentNotice), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    });
+  }
+}

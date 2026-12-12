@@ -77,14 +77,6 @@ class _GradesScreenState extends State<GradesScreen> {
       cacheKey: 'grades:${child.id}:${range['start_date']}:${range['end_date']}:all',
       load: () => api.grades(child.id, {...range, 'limit': 200}),
       builder: (context, allQ) {
-        // Every subject of the period, for the filter chips.
-        final seen = <Object, String>{};
-        for (final row in (allQ.data?['result'] as List? ?? const []).cast<Json>()) {
-          final id = row['subject_id'];
-          if (id != null) seen.putIfAbsent(id, () => '${row['subject'] ?? ''}');
-        }
-        final subjects = seen.entries.toList()..sort((a, b) => a.value.compareTo(b.value));
-
         return RefreshIndicator(
           onRefresh: () {
             // Also the subject's own query, when one is chosen.
@@ -110,18 +102,6 @@ class _GradesScreenState extends State<GradesScreen> {
                 ),
             ]),
             const SizedBox(height: 12),
-            if (!locked && subjects.length > 1) ...[
-              PillRow(children: [
-                Pill(
-                  label: context.t('grades.allSubjects'),
-                  selected: _subjectId == null,
-                  onTap: () => setState(() => _subjectId = null),
-                ),
-                for (final s in subjects)
-                  Pill(label: s.value, selected: _subjectId == s.key, onTap: () => setState(() => _subjectId = s.key)),
-              ]),
-              const SizedBox(height: 12),
-            ],
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: _subjectId == null
@@ -165,7 +145,7 @@ class _GradesScreenState extends State<GradesScreen> {
         for (final (i, day) in _byDay(rows).indexed) ...[
           if (i > 0) const SizedBox(height: 16),
           _DayHeader(day: day.key, rows: day.value),
-          PanelList(children: [for (final r in day.value) _GradeRow(key: ValueKey(r['lesson_instance_id']), row: r)]),
+          PanelList(children: [for (final r in day.value) _GradeRow(key: ValueKey(r['lesson_instance_id']), row: r, linked: widget.subjectId == null)]),
         ],
       ],
     );
@@ -294,8 +274,11 @@ class _Summary extends StatelessWidget {
 }
 
 class _GradeRow extends StatefulWidget {
-  const _GradeRow({super.key, required this.row});
+  const _GradeRow({super.key, required this.row, required this.linked});
   final Json row;
+
+  /// Offers the subject's own page; that page itself does not.
+  final bool linked;
   @override
   State<_GradeRow> createState() => _GradeRowState();
 }
@@ -422,6 +405,18 @@ class _GradeRowState extends State<_GradeRow> {
                       TextSpan(text: '${context.t('grades.comment')}: ', style: TextStyle(color: c.muted)),
                       TextSpan(text: '${row['comment']}'),
                     ])),
+                  ),
+                if (widget.linked && row['subject_id'] != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
+                      onPressed: () => openPage(
+                        context,
+                        GradesScreen(subjectId: row['subject_id'], subjectName: '${row['subject'] ?? ''}'),
+                      ),
+                      child: Text(context.t('grades.openSubject', {'subject': row['subject']})),
+                    ),
                   ),
               ],
             ),
