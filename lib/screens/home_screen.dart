@@ -18,6 +18,7 @@ import 'attendance_screen.dart';
 import 'dashboard.dart';
 import 'grades_screen.dart';
 import 'homework_screen.dart';
+import 'menu_screen.dart';
 import 'more_screens.dart';
 import '../widgets/charts.dart';
 
@@ -105,6 +106,7 @@ class ChildSummary extends StatelessWidget {
                 _WatchCard(rows: watch, onTap: () => push(const AttendanceScreen())),
               ],
               _HomeworkCard(childId: id),
+              _MenuCard(childId: id),
               const SizedBox(height: 20),
               if (gradesQ.loading)
                 const LoadingState(padding: 0)
@@ -292,6 +294,32 @@ class _HomeworkCard extends StatelessWidget {
                   HomeworkRow(row: r, day: homeworkDayLabel(context, homeworkDay(r)), onTap: open),
               ],
             ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// Today's meals; nothing when the chef hasn't published today.
+class _MenuCard extends StatelessWidget {
+  const _MenuCard({required this.childId});
+  final int childId;
+
+  @override
+  Widget build(BuildContext context) => MenuQuery(
+    childId: childId,
+    builder: (context, q) {
+      final meals = q.data == null ? const <(String, Json)>[] : mealsOf(q.data!, today());
+      if (meals.isEmpty) return const SizedBox.shrink();
+      void open() => openPage(context, const MenuScreen());
+      return Padding(
+        padding: const EdgeInsets.only(top: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _Heading(context.t('menu.today'), onAll: open),
+            PanelList(children: [for (final (meal, m) in meals) MealRow(meal: meal, data: m, short: true, onTap: open)]),
           ],
         ),
       );

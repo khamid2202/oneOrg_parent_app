@@ -312,6 +312,49 @@ Map<String, dynamic>? _chatRoute(String method, String url, int personId, Map<St
   };
 }
 
+/// The chef's week: Monday to Saturday this week and the 3 before, nothing later.
+Map<String, dynamic> _menu(Map<String, dynamic> q) {
+  final now = DateTime.now();
+  final thisMonday = iso(DateTime(now.year, now.month, now.day - (now.weekday - 1)));
+  final asked = '${q['week'] ?? thisMonday}';
+  final monday = DateTime.parse(asked);
+  final ago = DateTime.parse(thisMonday).difference(monday).inDays ~/ 7;
+  final published = ago >= 0 && ago <= 3;
+  String day(int i) => iso(monday.add(Duration(days: i)));
+  Map<String, String?> dish(String uz, [String? ru, String? en]) => {'uz': uz, 'ru': ru, 'en': en};
+  final breakfasts = [
+    [dish('Sutli boʻtqa', 'Молочная каша', 'Milk porridge'), dish('Non va sariyogʻ', 'Хлеб с маслом', 'Bread and butter'), dish('Choy', 'Чай', 'Tea')],
+    [dish('Omlet', 'Омлет', 'Omelette'), dish('Pishloq', 'Сыр', 'Cheese'), dish('Kakao', 'Какао', 'Cocoa')],
+  ];
+  final lunches = [
+    [dish('Mastava', 'Мастава', 'Mastava soup'), dish('Osh', 'Плов', 'Plov'), dish('Achchiq-chuchuk salat', 'Салат ачик-чучук', 'Tomato and onion salad')],
+    [dish('Moshxoʻrda', 'Машхурда', 'Mung bean soup'), dish('Tovuq kotleti va kartoshka pyuresi', 'Куриная котлета с пюре', 'Chicken cutlet with mashed potatoes'), dish('Kompot')],
+  ];
+  final snacks = [[dish('Olma', 'Яблоко', 'Apple'), dish('Pechenye', 'Печенье', 'Biscuits')], [dish('Qatiq', 'Катык', 'Yoghurt'), dish('Somsa')]];
+  final dinners = [[dish('Manti', 'Манты', 'Manti'), dish('Choy', 'Чай', 'Tea')], [dish('Lagʻmon', 'Лагман', 'Lagman'), dish('Mevali salat', 'Фруктовый салат', 'Fruit salad')]];
+  return {
+    'week_start': asked,
+    'published_at': published ? '${day(-2)}T10:00:00Z' : null,
+    'days': [
+      if (published)
+        for (var i = 0; i < 6; i++)
+          {
+            'date': day(i),
+            'meals': {
+              'breakfast': {'dishes': breakfasts[i % 2], 'photo_url': null},
+              'lunch': {'dishes': lunches[i % 2], 'photo_url': null},
+              'snack': {'dishes': snacks[i % 2], 'photo_url': null},
+              // No dinner on Saturday.
+              if (i < 5) 'dinner': {'dishes': dinners[i % 2], 'photo_url': null},
+            },
+          },
+    ],
+    'file': ago == 0 ? {'url': 'https://oneorg.uz/menu.pdf', 'type': 'application/pdf', 'name': 'menyu.pdf'} : null,
+    'previous_week': ago >= 0 && ago < 3 ? iso(monday.subtract(const Duration(days: 7))) : null,
+    'next_week': ago > 0 ? iso(monday.add(const Duration(days: 7))) : null,
+  };
+}
+
 List<Map<String, dynamic>> _homework(int personId, Map<String, dynamic> q) => [
       for (final (i, (set, due, title, text)) in [
         (-1, 1, '24-mashq, 3–8 misollar', 'Yechimni daftarga toʻliq yozing.'),
@@ -432,6 +475,7 @@ Map<String, dynamic>? _route(String method, String url, Map<String, dynamic> q, 
   }
   if (url.startsWith('/parent/chat/')) return _chatRoute(method, url, personId, q, body);
   if (url == '/parent/homework') return {'ok': true, 'result': _homework(personId, q)};
+  if (url == '/parent/menu') return _menu(q);
   if (url == '/parent/gate') return {'ok': true, 'result': personId == 100 ? _gate(q) : <Object>[]};
   if (url == '/parent/summary') {
     final past = '${q['from']}'.compareTo(_d(-7)) < 0;

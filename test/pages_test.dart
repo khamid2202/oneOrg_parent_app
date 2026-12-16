@@ -13,6 +13,7 @@ import 'package:oneorg_parents/api/parent_api.dart';
 import 'package:oneorg_parents/api/storage.dart';
 import 'package:oneorg_parents/l10n/l10n.dart';
 import 'package:oneorg_parents/main.dart';
+import 'package:oneorg_parents/screens/menu_screen.dart';
 import 'package:oneorg_parents/screens/more_screens.dart';
 import 'package:oneorg_parents/screens/shell.dart';
 import 'package:oneorg_parents/state/app_lock.dart';
@@ -181,6 +182,7 @@ void main() {
       for (final page in [
         'nav.attendance',
         'homework.title',
+        'menu.title',
         'summary.title',
         'nav.exams',
         'nav.points',
@@ -204,6 +206,27 @@ void main() {
           await wait(tester, 1);
           expect(find.text('Physics'), findsOneWidget);
         }
+        if (page == 'menu.title') {
+          expect(find.text(tr(lang, 'menu.thisWeek')), findsOneWidget);
+          expect(find.text(tr(lang, 'menu.paper')), findsOneWidget);
+          expect(find.text(tr(lang, 'menu.meal.lunch')), findsWidgets);
+          // Dishes the chef wrote only in Uzbek stay Uzbek.
+          expect(find.text('Kompot', skipOffstage: false), findsWidgets);
+          // It opens at today; the week's arrows are above.
+          await tester.ensureVisible(find.byTooltip(tr(lang, 'menu.previous')));
+          await wait(tester, 1);
+          await tester.tap(find.byTooltip(tr(lang, 'menu.previous')));
+          await wait(tester, 1);
+          expect(find.text(tr(lang, 'menu.week')), findsOneWidget);
+          expect(find.text(tr(lang, 'menu.paper')), findsNothing);
+          await tester.tap(find.byTooltip(tr(lang, 'menu.next')));
+          await wait(tester, 1);
+          await tester.ensureVisible(find.byTooltip(tr(lang, 'menu.next')));
+          await wait(tester, 1);
+          await tester.tap(find.byTooltip(tr(lang, 'menu.next')), warnIfMissed: false);
+          await wait(tester, 1);
+          expect(find.text(tr(lang, 'menu.thisWeek')), findsOneWidget);
+        }
         if (page == 'nav.points') {
           expect(find.text(r'$36.54'), findsOneWidget);
           await tester.scrollUntilVisible(find.text(r'-$5'), 100, scrollable: find.byType(Scrollable).hitTestable().first);
@@ -216,6 +239,20 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
   }
+
+  test('a menu shows the app language, else the chef’s Uzbek', () {
+    expect(dishName({'uz': 'Osh', 'ru': 'Плов', 'en': null}, 'ru'), 'Плов');
+    expect(dishName({'uz': 'Osh', 'ru': 'Плов', 'en': ' '}, 'en'), 'Osh');
+    expect(weekOf('2026-12-16'), '2026-12-14');
+    expect(weekOf('2026-12-20'), '2026-12-14');
+    final week = {
+      'days': [
+        {'date': '2026-12-14', 'meals': {'dinner': {'dishes': []}, 'breakfast': {'dishes': []}}},
+      ],
+    };
+    expect(mealsOf(week, '2026-12-14').map((m) => m.$1), ['breakfast', 'dinner']);
+    expect(mealsOf(week, '2026-12-15'), isEmpty);
+  });
 
   test('the calendar lists only what is not over', () {
     final events = [

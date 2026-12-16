@@ -65,6 +65,10 @@ class ParentApi {
   Future<Map<String, dynamic>> calendar(int personId, String from, String to) =>
       client.get('/parent/calendar', {'person_id': personId, 'from': from, 'to': to});
 
+  /// The published menu of the week starting [monday], for the child's branch.
+  Future<Map<String, dynamic>> menu(int personId, String monday) =>
+      client.get('/parent/menu', {'person_id': personId, 'week': monday});
+
   /// Homework set or due between [from] and [to].
   Future<Map<String, dynamic>> homework(int personId, String from, String to) =>
       client.get('/parent/homework', {'person_id': personId, 'from': from, 'to': to});
