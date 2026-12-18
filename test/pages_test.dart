@@ -293,6 +293,18 @@ void main() {
     expect(find.text('open'), findsOneWidget);
   });
 
+  testWidgets('home says the child left once the turnstile saw them go', (tester) async {
+    addTearDown(() => MockAdapter.leftToday = null);
+    MockAdapter.leftToday = '15:05';
+    await start(tester, 'en');
+    await wait(tester, 3);
+    expect(find.text(tr('en', 'home.left', {'name': 'Ali'})), findsOneWidget);
+    expect(find.textContaining(tr('en', 'gate.left', {'time': '15:05'})), findsOneWidget);
+    expect(find.text(tr('en', 'home.came.present', {'name': 'Ali'})), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  }, skip: DateTime.now().weekday == DateTime.sunday);
+
   testWidgets('an absence is sent, listed and taken back', (tester) async {
     await start(tester, 'en');
     await wait(tester, 3);

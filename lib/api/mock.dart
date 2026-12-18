@@ -12,6 +12,9 @@ class MockAdapter implements HttpClientAdapter {
   /// `ok`, `warned` or `locked` per child.
   static final paymentStates = {100: 'warned'};
 
+  /// When today's turnstile saw the children leave; still inside if null.
+  static String? leftToday;
+
   static const _openWhenLocked = [
     '/parent/auth/', '/parent/persons/accessible', '/parent/payment-status', '/parent/invoices', //
     '/parent/absences', '/parent/chat/', '/parent/notifications/device-token',
@@ -377,7 +380,8 @@ List<Map<String, dynamic>> _gate(Map<String, dynamic> q) => [
         if (_weekday(_d(o)) != 0 && _d(o).compareTo('${q['from']}') >= 0)
           {
             'date': _d(o), 'arrived_at': '08:${(12 - o * 3).toString().padLeft(2, '0')}',
-            'left_at': o == 0 ? null : '15:${(40 + o).toString()}', 'inside': o == 0, 'passes': <Object>[],
+            'left_at': o == 0 ? MockAdapter.leftToday : '15:${(40 + o).toString()}',
+            'inside': o == 0 && MockAdapter.leftToday == null, 'passes': <Object>[],
           },
     ];
 

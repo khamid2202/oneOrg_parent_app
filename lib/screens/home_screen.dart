@@ -78,8 +78,11 @@ class ChildSummary extends StatelessWidget {
       load: () => api.attendance(id, {'date': day, 'limit': 5}),
       builder: (context, attendanceQ) => Query<Json>(
         cacheKey: 'grades:$id:dash:${iso(monday)}',
-        load: () =>
-            api.grades(id, {'start_date': iso(monday.subtract(const Duration(days: 7))), 'end_date': day, 'limit': 200}),
+        load: () => api.grades(id, {
+          'start_date': iso(monday.subtract(const Duration(days: 7))),
+          'end_date': day,
+          'limit': 200,
+        }),
         builder: (context, gradesQ) {
           final attendance = (attendanceQ.data?['attendance'] as List?)?.cast<Json>().firstOrNull;
           final status = attendance?['status'] as String?;
@@ -122,7 +125,8 @@ class ChildSummary extends StatelessWidget {
                   ),
                   PanelList(
                     children: [
-                      for (final r in latest.rows) _GradeLine(row: r, onTap: r['subject_id'] == null ? null : () => openSubject(r)),
+                      for (final r in latest.rows)
+                        _GradeLine(row: r, onTap: r['subject_id'] == null ? null : () => openSubject(r)),
                     ],
                   ),
                   const SizedBox(height: 20),
@@ -156,7 +160,6 @@ class _TodayCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final api = context.read<ParentApi>();
     final day = today();
-    const soft = Color(0xFFE2D8FB);
     return Query<Json>(
       cacheKey: 'schedule:${child.id}:$day',
       load: () => api.schedule(child.id, day),
@@ -165,61 +168,69 @@ class _TodayCard extends StatelessWidget {
         final progress = lessons == null ? null : dayProgress(lessons, DateFormat('HH:mm').format(DateTime.now()));
         final free = progress?.key == 'home.noLessons';
 
-        final String headline;
-        if (status != null) {
-          const known = {'present', 'late', 'absent', 'excused'};
-          headline = known.contains(status)
-              ? context.t('home.came.$status', {'name': child.shortName})
-              : context.t('attendance.status.$status');
-        } else if (free) {
-          headline = context.t('home.noLessons');
-        } else if (attendanceQ.loading) {
-          headline = '…';
-        } else {
-          // A failed request is not "not marked": say so.
-          headline = context.t(attendanceQ.data == null ? 'home.statusFailed' : 'home.notMarkedYet');
-        }
-        final about = [child.className, child.teacherName].where((s) => s.isNotEmpty).join(' · ');
-
-        return Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(color: kHeroFill, borderRadius: BorderRadius.circular(20)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                about.isEmpty ? context.t('children.notEnrolled') : about,
-                style: const TextStyle(fontSize: 13, color: soft),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                headline,
-                style: const TextStyle(fontSize: 24, height: 1.2, fontWeight: FontWeight.w700, color: Colors.white),
-              ),
-              if (reason != null && '$reason'.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text('$reason', style: const TextStyle(fontSize: 14, color: soft)),
-              ],
-              GateQuery(
-                childId: child.id,
-                builder: (context, days) {
-                  final now = days.where((d) => d['date'] == day).firstOrNull;
-                  if (now == null) return const SizedBox.shrink();
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(gateLine(context, now),
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white)),
-                  );
-                },
-              ),
-              if (progress != null && !(free && status == null)) ...[
-                const SizedBox(height: 6),
-                Text(context.t(progress.key, progress.values), style: const TextStyle(fontSize: 14, color: Colors.white)),
-              ],
-            ],
-          ),
+        return GateQuery(
+          childId: child.id,
+          builder: (context, days) => _card(context, progress, free, days.where((d) => d['date'] == day).firstOrNull),
         );
       },
+    );
+  }
+
+  Widget _card(BuildContext context, ({String key, Map<String, Object?> values})? progress, bool free, Json? gate) {
+    const soft = Color(0xFFE2D8FB);
+    // The turnstile saw them go: "came" would be out of date.
+    final gone = gate?['left_at'] != null && status != 'absent' && status != 'excused';
+    final String headline;
+    if (gone) {
+      headline = context.t('home.left', {'name': child.shortName});
+    } else if (status != null) {
+      const known = {'present', 'late', 'absent', 'excused'};
+      headline = known.contains(status)
+          ? context.t('home.came.$status', {'name': child.shortName})
+          : context.t('attendance.status.$status');
+    } else if (free) {
+      headline = context.t('home.noLessons');
+    } else if (attendanceQ.loading) {
+      headline = '…';
+    } else {
+      // A failed request is not "not marked": say so.
+      headline = context.t(attendanceQ.data == null ? 'home.statusFailed' : 'home.notMarkedYet');
+    }
+    final about = [child.className, child.teacherName].where((s) => s.isNotEmpty).join(' · ');
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(color: kHeroFill, borderRadius: BorderRadius.circular(20)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            about.isEmpty ? context.t('children.notEnrolled') : about,
+            style: const TextStyle(fontSize: 13, color: soft),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            headline,
+            style: const TextStyle(fontSize: 24, height: 1.2, fontWeight: FontWeight.w700, color: Colors.white),
+          ),
+          if (reason != null && '$reason'.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text('$reason', style: const TextStyle(fontSize: 14, color: soft)),
+          ],
+          if (gate != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                gateLine(context, gate),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white),
+              ),
+            ),
+          if (progress != null && !(free && status == null)) ...[
+            const SizedBox(height: 6),
+            Text(context.t(progress.key, progress.values), style: const TextStyle(fontSize: 14, color: Colors.white)),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -319,7 +330,9 @@ class _MenuCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _Heading(context.t('menu.today'), onAll: open),
-            PanelList(children: [for (final (meal, m) in meals) MealRow(meal: meal, data: m, short: true, onTap: open)]),
+            PanelList(
+              children: [for (final (meal, m) in meals) MealRow(meal: meal, data: m, short: true, onTap: open)],
+            ),
           ],
         ),
       );
@@ -336,7 +349,9 @@ class _Heading extends StatelessWidget {
     padding: const EdgeInsets.only(left: 4, bottom: 4),
     child: Row(
       children: [
-        Expanded(child: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
+        Expanded(
+          child: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        ),
         if (onAll != null) TextButton(onPressed: onAll, child: Text(context.t('home.all'))),
       ],
     ),
