@@ -181,8 +181,13 @@ class _TodayCard extends StatelessWidget {
     // The turnstile saw them go: "came" would be out of date.
     final gone = gate?['left_at'] != null && status != 'absent' && status != 'excused';
     final String headline;
+    // "At school now" only when that's known: the turnstile says inside, or
+    // there is no turnstile record and lessons aren't over yet.
+    final here = gate?['inside'] == true || (gate == null && progress != null && progress.key != 'home.lessonsOver');
     if (gone) {
       headline = context.t('home.left', {'name': child.shortName});
+    } else if (status == 'present' && here) {
+      headline = context.t('home.atSchool', {'name': child.shortName});
     } else if (status != null) {
       const known = {'present', 'late', 'absent', 'excused'};
       headline = known.contains(status)

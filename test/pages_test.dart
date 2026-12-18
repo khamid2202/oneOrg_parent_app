@@ -293,6 +293,15 @@ void main() {
     expect(find.text('open'), findsOneWidget);
   });
 
+  testWidgets('home says the child is at school while the turnstile has them inside', (tester) async {
+    await start(tester, 'en');
+    await wait(tester, 3);
+    expect(find.text(tr('en', 'home.atSchool', {'name': 'Ali'})), findsOneWidget);
+    expect(find.text(tr('en', 'home.came.present', {'name': 'Ali'})), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  }, skip: DateTime.now().weekday == DateTime.sunday);
+
   testWidgets('home says the child left once the turnstile saw them go', (tester) async {
     addTearDown(() => MockAdapter.leftToday = null);
     MockAdapter.leftToday = '15:05';
