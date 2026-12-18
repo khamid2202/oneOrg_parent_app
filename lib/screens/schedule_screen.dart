@@ -10,6 +10,7 @@ import '../widgets/common.dart';
 import '../widgets/query.dart';
 import '../widgets/theme.dart';
 import 'grades_screen.dart';
+import 'homework_screen.dart';
 
 typedef Json = Map<String, dynamic>;
 
@@ -68,7 +69,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Expanded(child: Text(f.month(_date), style: TextStyle(fontSize: 14, color: c.muted))),
+                  Expanded(
+                    child: Text(f.month(_date), style: TextStyle(fontSize: 14, color: c.muted)),
+                  ),
                   if (!_same(_date, now))
                     Pill(label: context.t('common.today'), selected: false, onTap: () => _go(now)),
                   IconButton(
@@ -139,27 +142,31 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 ],
               ),
               const SizedBox(height: 16),
-              QueryView<Json>(
-                cacheKey: 'schedule:${child.id}:$day',
-                load: () => api.schedule(child.id, day),
-                isEmpty: (d) => _lessons(d).isEmpty,
-                emptyText: context.t('schedule.empty'),
-                builder: (context, data, _) {
-                  final lessons = _lessons(data)
-                    ..sort((a, b) => '${a['start_time']}'.compareTo('${b['start_time']}'));
-                  final scores = _scoresFor(day, grades);
-                  return Column(
-                    children: [
-                      for (final (i, l) in lessons.indexed)
-                        _TimelineRow(
-                          lesson: l,
-                          grade: l['lesson_type'] == 'text' ? null : _take(scores['${l['subject']}']),
-                          first: i == 0,
-                          last: i == lessons.length - 1,
-                        ),
-                    ],
-                  );
-                },
+              HomeworkQuery(
+                childId: child.id,
+                builder: (context, homeworkQ) => QueryView<Json>(
+                  cacheKey: 'schedule:${child.id}:$day',
+                  load: () => api.schedule(child.id, day),
+                  isEmpty: (d) => _lessons(d).isEmpty,
+                  emptyText: context.t('schedule.empty'),
+                  builder: (context, data, _) {
+                    final lessons = _lessons(data)
+                      ..sort((a, b) => '${a['start_time']}'.compareTo('${b['start_time']}'));
+                    final scores = _scoresFor(day, grades);
+                    return Column(
+                      children: [
+                        for (final (i, l) in lessons.indexed)
+                          _TimelineRow(
+                            lesson: l,
+                            grade: l['lesson_type'] == 'text' ? null : _take(scores['${l['subject']}']),
+                            homework: lessonHomework(day, l, _list(homeworkQ.data?['result'])),
+                            first: i == 0,
+                            last: i == lessons.length - 1,
+                          ),
+                      ],
+                    );
+                  },
+                ),
               ),
             ],
           );
@@ -225,9 +232,15 @@ class _DayChip extends StatelessWidget {
           ),
           child: Column(
             children: [
-              Text(f.weekday(date), style: TextStyle(fontSize: 12, color: selected ? Theme.of(context).colorScheme.onPrimary : c.muted)),
+              Text(
+                f.weekday(date),
+                style: TextStyle(fontSize: 12, color: selected ? Theme.of(context).colorScheme.onPrimary : c.muted),
+              ),
               const SizedBox(height: 2),
-              Text('${date.day}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: fg)),
+              Text(
+                '${date.day}',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: fg),
+              ),
               const SizedBox(height: 3),
               // A school event that day (holiday, exam, trip).
               Container(
@@ -235,7 +248,9 @@ class _DayChip extends StatelessWidget {
                 height: 5,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: hasEvent ? (selected ? Theme.of(context).colorScheme.onPrimary : const Color(0xFFF59E0B)) : Colors.transparent,
+                  color: hasEvent
+                      ? (selected ? Theme.of(context).colorScheme.onPrimary : const Color(0xFFF59E0B))
+                      : Colors.transparent,
                 ),
               ),
             ],
@@ -248,9 +263,16 @@ class _DayChip extends StatelessWidget {
 
 /// Start and end time on the left, a dotted rail, then the lesson card.
 class _TimelineRow extends StatelessWidget {
-  const _TimelineRow({required this.lesson, required this.grade, required this.first, required this.last});
+  const _TimelineRow({
+    required this.lesson,
+    required this.grade,
+    required this.homework,
+    required this.first,
+    required this.last,
+  });
   final Json lesson;
   final Json? grade;
+  final String? homework;
   final bool first, last;
 
   @override
@@ -270,7 +292,10 @@ class _TimelineRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(hm(lesson['start_time']), style: timeStyle.copyWith(color: c.ink, fontWeight: FontWeight.w600)),
+                  Text(
+                    hm(lesson['start_time']),
+                    style: timeStyle.copyWith(color: c.ink, fontWeight: FontWeight.w600),
+                  ),
                   Text(hm(lesson['end_time']), style: timeStyle.copyWith(color: c.muted)),
                 ],
               ),
@@ -278,13 +303,17 @@ class _TimelineRow extends StatelessWidget {
           ),
           SizedBox(
             width: 22,
-            child: CustomPaint(painter: _RailPainter(color: c.line, dot: isBreak ? c.line : c.accent, first: first, last: last)),
+            child: CustomPaint(
+              painter: _RailPainter(color: c.line, dot: isBreak ? c.line : c.accent, first: first, last: last),
+            ),
           ),
           const SizedBox(width: 6),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: isBreak ? _BreakCard(lesson: lesson) : _LessonCard(lesson: lesson, grade: grade),
+              child: isBreak
+                  ? _BreakCard(lesson: lesson)
+                  : _LessonCard(lesson: lesson, grade: grade, homework: homework),
             ),
           ),
         ],
@@ -325,17 +354,16 @@ class _BreakCard extends StatelessWidget {
     final c = context.c;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(14),
-      ),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14)),
       child: Row(
         children: [
           Icon(Icons.local_cafe_outlined, size: 18, color: c.muted),
           const SizedBox(width: 8),
           Expanded(
-            child: Text('${lesson['text'] ?? lesson['time_slot'] ?? ''}',
-                style: TextStyle(fontSize: 13, color: c.muted)),
+            child: Text(
+              '${lesson['text'] ?? lesson['time_slot'] ?? ''}',
+              style: TextStyle(fontSize: 13, color: c.muted),
+            ),
           ),
         ],
       ),
@@ -344,9 +372,10 @@ class _BreakCard extends StatelessWidget {
 }
 
 class _LessonCard extends StatelessWidget {
-  const _LessonCard({required this.lesson, required this.grade});
+  const _LessonCard({required this.lesson, required this.grade, required this.homework});
   final Json lesson;
   final Json? grade;
+  final String? homework;
 
   @override
   Widget build(BuildContext context) {
@@ -365,16 +394,19 @@ class _LessonCard extends StatelessWidget {
     // Tapping a lesson shows that subject's grades.
     final VoidCallback? open = subjectId == null
         ? null
-        : () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => GradesScreen(subjectId: subjectId, subjectName: '$title'),
-            ));
+        : () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => GradesScreen(
+                subjectId: subjectId,
+                subjectName: '$title',
+                teacher: substitute != null && !cancelled ? '${teacher ?? ''} → $substitute' : teacher,
+              ),
+            ),
+          );
 
     final card = Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(16),
-      ),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(16)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -382,52 +414,67 @@ class _LessonCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text('$title',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: cancelled ? c.muted : c.ink,
-                      decoration: cancelled ? TextDecoration.lineThrough : null,
-                    )),
+                child: Text(
+                  '$title',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: cancelled ? c.muted : c.ink,
+                    decoration: cancelled ? TextDecoration.lineThrough : null,
+                  ),
+                ),
               ),
               if (grade != null && isMissed(grade!['attendance_status'], score))
                 AttendanceBadge(status: '${grade!['attendance_status']}')
               else if (score != null)
                 _ScoreBadge(score: score),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Icon(Icons.school_outlined, size: 16, color: c.muted),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    style: TextStyle(fontSize: 13, color: c.muted),
-                    children: [
-                      if (substitute != null && !cancelled) ...[
-                        TextSpan(text: teacher ?? '', style: const TextStyle(decoration: TextDecoration.lineThrough)),
-                        TextSpan(text: ' → $substitute'),
-                      ] else
-                        TextSpan(text: teacher ?? ''),
-                      if (room != null && '$room'.isNotEmpty)
-                        TextSpan(text: '${teacher != null ? ' · ' : ''}${context.t('schedule.room', {'room': room})}'),
-                    ],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
               if (open != null) Icon(Icons.chevron_right, size: 20, color: c.muted),
             ],
           ),
+          const SizedBox(height: 6),
+          if (homework != null || (room != null && '$room'.isNotEmpty)) ...[
+            const SizedBox(height: 6),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (homework != null) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(Icons.menu_book_outlined, size: 16, color: c.accentInk),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      style: TextStyle(fontSize: 13, color: c.muted),
+                      children: [
+                        if (homework case final hw?)
+                          TextSpan(
+                            text: hw,
+                            style: TextStyle(color: c.ink),
+                          ),
+                        if (room != null && '$room'.isNotEmpty)
+                          TextSpan(
+                            text: '${homework != null ? ' · ' : ''}${context.t('schedule.room', {'room': room})}',
+                          ),
+                      ],
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (change != null) ...[
             const SizedBox(height: 8),
             Badge2(
-              text: context.t(kStrings['en']!.containsKey('schedule.change.$change')
-                  ? 'schedule.change.$change'
-                  : 'schedule.change.cover'),
+              text: context.t(
+                kStrings['en']!.containsKey('schedule.change.$change')
+                    ? 'schedule.change.$change'
+                    : 'schedule.change.cover',
+              ),
               bg: changeColor.withValues(alpha: dark ? 0.2 : 0.12),
               fg: dark ? Color.lerp(changeColor, Colors.white, 0.35)! : Color.lerp(changeColor, Colors.black, 0.25)!,
             ),
@@ -454,16 +501,29 @@ class _ScoreBadge extends StatelessWidget {
   final num score;
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(color: scoreColor(context, score), borderRadius: BorderRadius.circular(8)),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.star_rounded, size: 15, color: Colors.white),
-            const SizedBox(width: 3),
-            Text(fmtNum(score),
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
-          ],
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(color: scoreColor(context, score), borderRadius: BorderRadius.circular(8)),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.star_rounded, size: 15, color: Colors.white),
+        const SizedBox(width: 3),
+        Text(
+          fmtNum(score),
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
         ),
-      );
+      ],
+    ),
+  );
+}
+
+/// The homework set in this lesson: its subject, on this day.
+String? lessonHomework(String day, Json lesson, List<Json> homework) {
+  final subject = lesson['subject_id'];
+  if (subject == null || lesson['lesson_type'] == 'text') return null;
+  for (final hw in homework) {
+    final title = '${hw['title'] ?? ''}'.trim();
+    if ('${hw['subject_id']}' == '$subject' && dayOf(hw['date']) == day && title.isNotEmpty) return title;
+  }
+  return null;
 }

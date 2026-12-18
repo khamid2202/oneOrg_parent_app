@@ -22,9 +22,9 @@ Map<String, String> _rangeOf(_Period p) {
   return switch (p) {
     _Period.thisWeek => {'start_date': iso(monday), 'end_date': today()},
     _Period.lastWeek => {
-        'start_date': iso(monday.subtract(const Duration(days: 7))),
-        'end_date': iso(monday.subtract(const Duration(days: 1))),
-      },
+      'start_date': iso(monday.subtract(const Duration(days: 7))),
+      'end_date': iso(monday.subtract(const Duration(days: 1))),
+    },
     _Period.days30 => {'start_date': daysAgo(30), 'end_date': today()},
   };
 }
@@ -49,9 +49,12 @@ String _labelOf(Json row, String key) =>
 /// The Baholar tab, or (with [subjectId]) a pushed page showing only that
 /// subject's grades, opened from a lesson in the timetable.
 class GradesScreen extends StatefulWidget {
-  const GradesScreen({super.key, this.subjectId, this.subjectName});
+  const GradesScreen({super.key, this.subjectId, this.subjectName, this.teacher});
   final Object? subjectId;
   final String? subjectName;
+
+  /// Who teaches it, under the subject's name.
+  final String? teacher;
   @override
   State<GradesScreen> createState() => _GradesScreenState();
 }
@@ -84,35 +87,34 @@ class _GradesScreenState extends State<GradesScreen> {
             return allQ.reload();
           },
           child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.only(top: 16, bottom: 24),
-          children: [
-            if (!locked)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                child: PageTitle(context.t('nav.grades')),
-              ),
-            // On their own line: the week labels are too long to share it with the title.
-            PillRow(children: [
-              for (final p in _Period.values)
-                Pill(
-                  label: context.t('grades.period.${p.name}'),
-                  selected: _period == p,
-                  onTap: () => setState(() => _period = p),
-                ),
-            ]),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: _subjectId == null
-                  ? _body(allQ)
-                  : Query<Json>(
-                      cacheKey: 'grades:${child.id}:${range['start_date']}:${range['end_date']}:$_subjectId',
-                      load: () => api.grades(child.id, {...range, 'subject_id': _subjectId, 'limit': 200}),
-                      builder: (context, q) => _body(q),
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(top: 16, bottom: 24),
+            children: [
+              if (!locked)
+                Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 10), child: PageTitle(context.t('nav.grades'))),
+              // On their own line: the week labels are too long to share it with the title.
+              PillRow(
+                children: [
+                  for (final p in _Period.values)
+                    Pill(
+                      label: context.t('grades.period.${p.name}'),
+                      selected: _period == p,
+                      onTap: () => setState(() => _period = p),
                     ),
-            ),
-          ],
+                ],
+              ),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _subjectId == null
+                    ? _body(allQ)
+                    : Query<Json>(
+                        cacheKey: 'grades:${child.id}:${range['start_date']}:${range['end_date']}:$_subjectId',
+                        load: () => api.grades(child.id, {...range, 'subject_id': _subjectId, 'limit': 200}),
+                        builder: (context, q) => _body(q),
+                      ),
+              ),
+            ],
           ),
         );
       },
@@ -120,8 +122,24 @@ class _GradesScreenState extends State<GradesScreen> {
     if (!locked) return page;
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.subjectName ?? context.t('nav.grades'),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.subjectName ?? context.t('nav.grades'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
+            if (widget.teacher case final t? when t.trim().isNotEmpty)
+              Text(
+                t,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: context.c.muted),
+              ),
+          ],
+        ),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, thickness: 1, color: context.c.line),
@@ -145,7 +163,12 @@ class _GradesScreenState extends State<GradesScreen> {
         for (final (i, day) in _byDay(rows).indexed) ...[
           if (i > 0) const SizedBox(height: 16),
           _DayHeader(day: day.key, rows: day.value),
-          PanelList(children: [for (final r in day.value) _GradeRow(key: ValueKey(r['lesson_instance_id']), row: r, linked: widget.subjectId == null)]),
+          PanelList(
+            children: [
+              for (final r in day.value)
+                _GradeRow(key: ValueKey(r['lesson_instance_id']), row: r, linked: widget.subjectId == null),
+            ],
+          ),
         ],
       ],
     );
@@ -176,12 +199,16 @@ class _DayHeader extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(day.isEmpty ? '—' : Fmt(context.lang).dayLong(day),
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.c.muted)),
+            child: Text(
+              day.isEmpty ? '—' : Fmt(context.lang).dayLong(day),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.c.muted),
+            ),
           ),
           if (avg != null)
-            Text(fmtNum(avg.round()),
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: scoreColor(context, avg))),
+            Text(
+              fmtNum(avg.round()),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: scoreColor(context, avg)),
+            ),
         ],
       ),
     );
@@ -207,56 +234,77 @@ class _Summary extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(context.t('grades.average'), style: TextStyle(fontSize: 12, color: c.muted)),
-                    Text.rich(TextSpan(children: [
+                    Text.rich(
                       TextSpan(
-                          text: '${avg.round()}',
-                          style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, color: scoreColor(context, avg))),
-                      TextSpan(text: ' / 100', style: TextStyle(fontSize: 16, color: c.muted)),
-                    ])),
+                        children: [
+                          TextSpan(
+                            text: '${avg.round()}',
+                            style: TextStyle(
+                              fontSize: 30,
+                              fontWeight: FontWeight.w700,
+                              color: scoreColor(context, avg),
+                            ),
+                          ),
+                          TextSpan(
+                            text: ' / 100',
+                            style: TextStyle(fontSize: 16, color: c.muted),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
-              Text(context.t('grades.lessons', {'count': summary['lessons']}),
-                  style: TextStyle(fontSize: 12, color: c.muted)),
+              Text(
+                context.t('grades.lessons', {'count': summary['lessons']}),
+                style: TextStyle(fontSize: 12, color: c.muted),
+              ),
             ],
           ),
           // Category averages count new-scheme lessons only: none in this
           // period (only older lessons) means no bars, not bars at 0.
           if (summary['average_materials'] != null) const SizedBox(height: 12),
           if (summary['average_materials'] != null)
-          for (final key in _categories)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Builder(builder: (context) {
-                final value = (asNum(summary['average_$key']) ?? 0).toDouble();
-                return Row(
-                  children: [
-                    SizedBox(
-                      width: 150,
-                      child: Text(context.t('grades.category.$key'),
-                          style: TextStyle(fontSize: 12, color: c.muted)),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: LinearProgressIndicator(
-                          value: (value / _categoryMax[key]!).clamp(0, 1),
-                          minHeight: 6,
-                          backgroundColor: c.sunken,
-                          color: c.accent,
+            for (final key in _categories)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Builder(
+                  builder: (context) {
+                    final value = (asNum(summary['average_$key']) ?? 0).toDouble();
+                    return Row(
+                      children: [
+                        SizedBox(
+                          width: 150,
+                          child: Text(
+                            context.t('grades.category.$key'),
+                            style: TextStyle(fontSize: 12, color: c.muted),
+                          ),
                         ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 44,
-                      child: Text('${value.round()}/${_categoryMax[key]}',
-                          textAlign: TextAlign.right, style: const TextStyle(fontSize: 12)),
-                    ),
-                  ],
-                );
-              }),
-            ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: LinearProgressIndicator(
+                              value: (value / _categoryMax[key]!).clamp(0, 1),
+                              minHeight: 6,
+                              backgroundColor: c.sunken,
+                              color: c.accent,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 44,
+                          child: Text(
+                            '${value.round()}/${_categoryMax[key]}',
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
           if ((asNum(summary['average_attendance']) ?? 0) < 0)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -309,8 +357,12 @@ class _GradeRowState extends State<_GradeRow> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${row['subject'] ?? ''}',
-                          maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      Text(
+                        '${row['subject'] ?? ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
                       const SizedBox(height: 2),
                       Wrap(
                         spacing: 8,
@@ -320,8 +372,14 @@ class _GradeRowState extends State<_GradeRow> {
                           if (status != null && status != 'present')
                             AttendanceBadge(status: status, minutesLate: row['minutes_late']),
                           if (!_isV1(row) && (asNum(row['attendance_score']) ?? 0) < 0)
-                            Text(fmtNum(row['attendance_score']),
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFB45309))),
+                            Text(
+                              fmtNum(row['attendance_score']),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFFB45309),
+                              ),
+                            ),
                         ],
                       ),
                     ],
@@ -329,15 +387,25 @@ class _GradeRowState extends State<_GradeRow> {
                 ),
                 const SizedBox(width: 8),
                 if (madeUp)
-                  Text.rich(TextSpan(children: [
+                  Text.rich(
                     TextSpan(
-                        text: fmtNum(row['total'] ?? 0),
-                        style: TextStyle(color: c.muted, decoration: TextDecoration.lineThrough)),
-                    const TextSpan(text: ' → '),
-                    TextSpan(
-                        text: fmtNum(score),
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: scoreColor(context, score))),
-                  ]))
+                      children: [
+                        TextSpan(
+                          text: fmtNum(row['total'] ?? 0),
+                          style: TextStyle(color: c.muted, decoration: TextDecoration.lineThrough),
+                        ),
+                        const TextSpan(text: ' → '),
+                        TextSpan(
+                          text: fmtNum(score),
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: scoreColor(context, score),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
                 else
                   ScoreText(score: score, missed: missed),
                 const SizedBox(width: 6),
@@ -368,12 +436,16 @@ class _GradeRowState extends State<_GradeRow> {
                           child: Row(
                             children: [
                               Expanded(
-                                child: Text(context.t(_labelOf(row, key)),
-                                    style: TextStyle(fontSize: 13, color: c.muted)),
+                                child: Text(
+                                  context.t(_labelOf(row, key)),
+                                  style: TextStyle(fontSize: 13, color: c.muted),
+                                ),
                               ),
                               const SizedBox(width: 12),
-                              Text('${fmtNum(row['${key}_score'])}/${_maxOf(row, key)}',
-                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                              Text(
+                                '${fmtNum(row['${key}_score'])}/${_maxOf(row, key)}',
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              ),
                             ],
                           ),
                         ),
@@ -401,10 +473,18 @@ class _GradeRowState extends State<_GradeRow> {
                     margin: const EdgeInsets.only(top: 8),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(color: c.sunken, borderRadius: BorderRadius.circular(8)),
-                    child: Text.rich(TextSpan(style: const TextStyle(fontSize: 12), children: [
-                      TextSpan(text: '${context.t('grades.comment')}: ', style: TextStyle(color: c.muted)),
-                      TextSpan(text: '${row['comment']}'),
-                    ])),
+                    child: Text.rich(
+                      TextSpan(
+                        style: const TextStyle(fontSize: 12),
+                        children: [
+                          TextSpan(
+                            text: '${context.t('grades.comment')}: ',
+                            style: TextStyle(color: c.muted),
+                          ),
+                          TextSpan(text: '${row['comment']}'),
+                        ],
+                      ),
+                    ),
                   ),
                 if (widget.linked && row['subject_id'] != null)
                   Align(
