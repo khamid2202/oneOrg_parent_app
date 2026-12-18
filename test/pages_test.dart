@@ -27,6 +27,7 @@ import 'package:oneorg_parents/state/settings.dart';
 import 'package:oneorg_parents/util/dates.dart';
 import 'package:oneorg_parents/widgets/chat_photo.dart';
 import 'package:oneorg_parents/widgets/emoji_panel.dart';
+import 'package:oneorg_parents/widgets/paper_menu_viewer.dart';
 import 'package:oneorg_parents/widgets/payment_lock.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -262,6 +263,34 @@ void main() {
       {'key': 'ahead', 'start_date': '2026-12-18', 'end_date': '2026-12-18'},
     ];
     expect(CalendarScreen.notOver(events, '2026-12-12').map((e) => e['key']), ['running', 'today', 'ahead']);
+  });
+
+  testWidgets('the paper menu opens inside the app, with a way to try again', (tester) async {
+    SharedPreferences.setMockInitialValues({'language': 'en'});
+    final storage = (await tester.runAsync(Storage.open))!;
+    await tester.pumpWidget(ChangeNotifierProvider(
+      create: (_) => Settings(storage),
+      child: MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => PaperMenuViewer.open(context, uri: Uri.parse('https://example.test/menu.jpg'), pdf: false),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await wait(tester);
+    expect(find.text(tr('en', 'menu.paper')), findsOneWidget);
+    expect(find.byTooltip(tr('en', 'menu.openBrowser')), findsOneWidget);
+    // Tests have no network, so the photo fails like it would offline.
+    expect(find.text(tr('en', 'menu.fileFailed')), findsOneWidget);
+    await tester.tap(find.text(tr('en', 'common.retry')));
+    await wait(tester);
+    expect(find.text(tr('en', 'menu.fileFailed')), findsOneWidget);
+    await tester.tap(find.byType(CloseButton));
+    await wait(tester, 1);
+    expect(find.text('open'), findsOneWidget);
   });
 
   testWidgets('an absence is sent, listed and taken back', (tester) async {

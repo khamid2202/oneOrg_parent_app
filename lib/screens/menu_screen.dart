@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../api/parent_api.dart';
 import '../l10n/l10n.dart';
 import '../state/children.dart';
 import '../util/dates.dart';
 import '../widgets/common.dart';
+import '../widgets/paper_menu_viewer.dart';
 import '../widgets/query.dart';
 import '../widgets/states.dart';
 import '../widgets/theme.dart';
@@ -288,7 +288,7 @@ class _PhotoView extends StatelessWidget {
   );
 }
 
-/// The chef's paper menu, opened in the phone's own viewer.
+/// The chef's paper menu, opened full screen inside the app.
 class _PaperMenu extends StatelessWidget {
   const _PaperMenu({required this.file});
   final Json file;
@@ -299,17 +299,12 @@ class _PaperMenu extends StatelessWidget {
     final uri = Uri.tryParse('${file['url'] ?? ''}');
     if (uri == null || !uri.isScheme('https')) return const SizedBox.shrink();
     final pdf = file['type'] == 'application/pdf';
-    final failed = context.t('menu.fileFailed');
     return Panel(
       child: ListTile(
         leading: Icon(pdf ? Icons.picture_as_pdf_outlined : Icons.image_outlined, color: c.accent),
         title: Text(context.t('menu.paper'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-        trailing: Icon(Icons.open_in_new, size: 18, color: c.muted),
-        onTap: () async {
-          final messenger = ScaffoldMessenger.of(context);
-          final ok = await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
-          if (!ok) messenger.showSnackBar(SnackBar(content: Text(failed)));
-        },
+        trailing: Icon(Icons.chevron_right, color: c.muted),
+        onTap: () => PaperMenuViewer.open(context, uri: uri, pdf: pdf),
       ),
     );
   }
