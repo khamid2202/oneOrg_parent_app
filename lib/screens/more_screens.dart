@@ -26,7 +26,7 @@ import 'summary_screen.dart';
 typedef Json = Map<String, dynamic>;
 
 /// Shown in Settings; keep in step with `version:` in pubspec.yaml.
-const kAppVersion = '1.2.3';
+const kAppVersion = '1.2.4';
 
 List<Json> _list(Object? v) => (v as List? ?? const []).cast<Json>();
 
