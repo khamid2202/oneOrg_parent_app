@@ -131,6 +131,7 @@ class ParentApi {
     String? language,
     List<String>? mutedTypes,
     String? digest,
+    bool? draws,
   }) =>
       client.post(
         '/parent/notifications/device-token',
@@ -140,6 +141,7 @@ class ParentApi {
           'language': ?language,
           'muted_types': ?mutedTypes,
           'digest': ?digest,
+          'draws': ?draws,
         },
         query: {'person_id': personId},
       );

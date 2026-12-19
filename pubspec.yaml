@@ -50,6 +50,7 @@ dependencies:
   local_auth: ^3.0.2
   image_picker: ^1.2.4
   pdfrx: ^2.4.7
+  image: ^4.13.1
 
 dev_dependencies:
   flutter_test:

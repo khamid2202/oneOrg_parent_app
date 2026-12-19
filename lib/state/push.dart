@@ -9,6 +9,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../api/api_client.dart' show statusOf;
 import '../api/parent_api.dart';
 import '../api/storage.dart';
+import 'push_drawing.dart';
 
 /// What a tapped push is about: the child, and the kind (`chat`, `weekly`…).
 typedef PushTap = ({int? personId, String type});
@@ -21,9 +22,10 @@ typedef PushTap = ({int? personId, String type});
 /// stays false and the rest of the app (the inbox is plain REST) works as
 /// before.
 ///
-/// The backend sends pushes with a `notification` block, so the phone draws
-/// them itself when the app is closed or in the background. Only Android in
-/// the foreground needs drawing by hand, see [_onForeground].
+/// On iPhone (and to Android apps before 1.2.4) the backend sends pushes with
+/// a `notification` block, which the phone draws itself. This Android app
+/// registers with `draws: true` and gets them data-only, to draw with the
+/// child's photo and the kind of news (see push_drawing.dart).
 class Push extends ChangeNotifier {
   Push(this._api, this._storage)
       : muted = {...(_storage.getString(Storage.pushMuted)?.split(',') ?? _mutedAtFirst).where(kinds.contains)},
@@ -75,14 +77,7 @@ class Push extends ChangeNotifier {
   String? lastLanguage;
   final _local = FlutterLocalNotificationsPlugin();
 
-  /// Keep in step with `default_notification_channel_id` in
-  /// android/app/src/main/AndroidManifest.xml.
-  static const _channel = AndroidNotificationChannel(
-    'dombit_parents_school_updates',
-    'School updates',
-    description: 'Points, attendance and behaviour marks for your children.',
-    importance: Importance.high,
-  );
+  static const _channel = pushChannel;
 
   /// Firebase started; push can work on this build.
   bool available = false;
@@ -114,7 +109,7 @@ class Push extends ChangeNotifier {
       await Firebase.initializeApp();
       await _local.initialize(
         settings: const InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          android: AndroidInitializationSettings(pushIcon),
           // The system prompt is asked for in [enableFor], not at launch.
           iOS: DarwinInitializationSettings(
             requestAlertPermission: false,
@@ -128,6 +123,7 @@ class Push extends ChangeNotifier {
         await _local
             .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
             ?.createNotificationChannel(_channel);
+        FirebaseMessaging.onBackgroundMessage(pushInBackground);
       }
 
       // iOS draws foreground pushes itself once this is on; Android never does.
@@ -143,6 +139,11 @@ class Push extends ChangeNotifier {
 
       final launch = await FirebaseMessaging.instance.getInitialMessage();
       if (launch != null) _open(_tapOf(launch));
+      // A notification the app drew itself opened the app from closed.
+      final drawn = await _local.getNotificationAppLaunchDetails();
+      if (launch == null && drawn?.didNotificationLaunchApp == true) {
+        _open(_tapOfPayload(drawn?.notificationResponse?.payload));
+      }
 
       available = true;
     } catch (e) {
@@ -206,7 +207,7 @@ class Push extends ChangeNotifier {
   Future<Map<String, dynamic>> _registerFor(int childId, String token) async {
     try {
       return await _api.registerDeviceToken(childId, token, _platform,
-          language: language?.call(), mutedTypes: muted.toList(), digest: digest);
+          language: language?.call(), mutedTypes: muted.toList(), digest: digest, draws: Platform.isAndroid);
     } catch (e) {
       if (statusOf(e) != 400) rethrow;
       // An older server refuses what it doesn't know: the pushes it does know
@@ -282,8 +283,11 @@ class Push extends ChangeNotifier {
     onMessage?.call(personId);
     // The message is already in front of the parent.
     if (m.data['type'] == 'chat' && personId != null && personId == openChat) return;
+    if (!Platform.isAndroid) return;
+    final drawn = DrawnPush.of(m);
+    if (drawn != null) return drawPush(_local, drawn);
     final n = m.notification;
-    if (!Platform.isAndroid || n == null) return;
+    if (n == null) return;
     await _local.show(
       id: m.messageId?.hashCode ?? DateTime.now().millisecondsSinceEpoch,
       title: n.title,
@@ -296,6 +300,8 @@ class Push extends ChangeNotifier {
           channelDescription: _channel.description,
           importance: Importance.high,
           priority: Priority.high,
+          icon: pushIcon,
+          color: pushAccent,
         ),
       ),
     );
