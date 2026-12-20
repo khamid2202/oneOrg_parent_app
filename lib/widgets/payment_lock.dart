@@ -15,7 +15,14 @@ import 'theme.dart';
 /// Says that a child's tuition is late and when the app closes, or that the
 /// school gave more time. Nothing while all is well.
 class PaymentNotice extends StatelessWidget {
-  const PaymentNotice({super.key, required this.child, required this.status, this.named = false, this.showOwed = true, this.onTap});
+  const PaymentNotice({
+    super.key,
+    required this.child,
+    required this.status,
+    this.named = false,
+    this.showOwed = true,
+    this.onTap,
+  });
   final Child child;
   final PaymentStatus status;
 
@@ -67,14 +74,18 @@ class PaymentNotice extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(named ? '${child.shortName}: ${title[0].toLowerCase()}${title.substring(1)}' : title,
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                      Text(
+                        named ? '${child.shortName}: ${title[0].toLowerCase()}${title.substring(1)}' : title,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
                       const SizedBox(height: 2),
                       Text(text, style: const TextStyle(fontSize: 14, height: 1.35)),
                       if (showOwed && late && owed > 0) ...[
                         const SizedBox(height: 6),
-                        Text(context.t('tuition.leftShort', {'amount': money(context, owed)}),
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                        Text(
+                          context.t('tuition.leftShort', {'amount': money(context, owed)}),
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                        ),
                       ],
                     ],
                   ),
@@ -91,28 +102,39 @@ class PaymentNotice extends StatelessWidget {
 
 /// On Home: every child whose tuition is late, whichever child is open.
 class PaymentNotices extends StatelessWidget {
-  const PaymentNotices({super.key});
+  const PaymentNotices({super.key, this.except, this.top = 0});
+
+  /// The open child, whose tuition card on Home already says it.
+  final int? except;
+
+  /// Space above, only when there is a notice to show.
+  final double top;
 
   @override
   Widget build(BuildContext context) {
     final children = context.watch<Children>();
     final payments = context.watch<Payments>();
+    final late = [
+      for (final child in children.list)
+        if (payments.of(child.id) case final s when child.id != except && (s.warned || s.locked)) (child, s),
+    ];
+    if (late.isEmpty) return const SizedBox.shrink();
     return Column(
       children: [
-        for (final child in children.list)
-          if (payments.of(child.id) case final s when s.warned || s.locked)
-            PaymentNotice(
-              child: child,
-              status: s,
-              named: children.list.length > 1,
-              // Without amounts there is no page to open.
-              onTap: s.owed == null
-                  ? null
-                  : () {
-                      children.select(child.id);
-                      openPage(context, const TuitionScreen());
-                    },
-            ),
+        SizedBox(height: top),
+        for (final (child, s) in late)
+          PaymentNotice(
+            child: child,
+            status: s,
+            named: children.list.length > 1,
+            // Without amounts there is no page to open.
+            onTap: s.owed == null
+                ? null
+                : () {
+                    children.select(child.id);
+                    openPage(context, const TuitionScreen());
+                  },
+          ),
       ],
     );
   }

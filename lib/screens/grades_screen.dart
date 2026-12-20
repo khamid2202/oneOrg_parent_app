@@ -6,6 +6,7 @@ import '../l10n/l10n.dart';
 import '../state/children.dart';
 import '../state/query_cache.dart';
 import '../util/dates.dart';
+import '../widgets/charts.dart';
 import '../widgets/common.dart';
 import '../widgets/query.dart';
 import '../widgets/states.dart';
@@ -159,7 +160,14 @@ class _GradesScreenState extends State<GradesScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if ((asNum(summary?['lessons']) ?? 0) > 0) ...[_Summary(summary: summary!), const SizedBox(height: 16)],
+        // 30 days: how the scores went, not one average.
+        if (_period == _Period.days30) ...[
+          _Trend(rows: rows),
+          const SizedBox(height: 16),
+        ] else if ((asNum(summary?['lessons']) ?? 0) > 0) ...[
+          _Summary(summary: summary!),
+          const SizedBox(height: 16),
+        ],
         for (final (i, day) in _byDay(rows).indexed) ...[
           if (i > 0) const SizedBox(height: 16),
           _DayHeader(day: day.key, rows: day.value),
@@ -209,6 +217,47 @@ class _DayHeader extends StatelessWidget {
               fmtNum(avg.round()),
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: scoreColor(context, avg)),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Each day's average score over the 30 days, as a line.
+class _Trend extends StatelessWidget {
+  const _Trend({required this.rows});
+  final List<Json> rows;
+
+  /// One point per day with a score: that day's average, oldest first.
+  static List<(DateTime, double)> pointsOf(List<Json> rows) {
+    final byDay = <String, List<num>>{};
+    for (final r in rows) {
+      final score = asNum(r['score']);
+      final day = dayOf(r['date']);
+      if (score == null || day.isEmpty) continue;
+      byDay.putIfAbsent(day, () => []).add(score);
+    }
+    final days = byDay.keys.toList()..sort();
+    return [for (final d in days) (DateTime.parse(d), byDay[d]!.reduce((a, b) => a + b) / byDay[d]!.length)];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final range = _rangeOf(_Period.days30);
+    return Panel(
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 4),
+            child: Text(context.t('grades.trend'), style: TextStyle(fontSize: 12, color: context.c.muted)),
+          ),
+          ScoreLineChart(
+            points: pointsOf(rows),
+            start: DateTime.parse(range['start_date']!),
+            end: DateTime.parse(range['end_date']!),
+          ),
         ],
       ),
     );

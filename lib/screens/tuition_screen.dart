@@ -44,6 +44,32 @@ DateTime _month(Json invoice) => DateTime((invoice['year'] as num).toInt(), (inv
 
 num _left(Json invoice) => asNum(invoice['left']) ?? 0;
 
+enum TuitionStage { paid, reminder, late }
+
+/// This month's tuition (every fee billed for it, dorm included), for Home.
+@immutable
+class TuitionMonth {
+  const TuitionMonth({required this.month, required this.left});
+
+  /// Null when nothing is billed for this month.
+  static TuitionMonth? of(List<Json> invoices, DateTime now) {
+    final month = DateTime(now.year, now.month);
+    final rows = [for (final i in invoices) if (_month(i) == month) i];
+    if (rows.isEmpty) return null;
+    return TuitionMonth(month: month, left: rows.fold<num>(0, (sum, i) => sum + (_left(i) > 0 ? _left(i) : 0)));
+  }
+
+  final DateTime month;
+  final num left;
+
+  /// Paid; unpaid up to the school's warning day; late after it.
+  TuitionStage stage(DateTime now, int warningDay) => left <= 0
+      ? TuitionStage.paid
+      : now.day < warningDay
+          ? TuitionStage.reminder
+          : TuitionStage.late;
+}
+
 /// The child's invoices, payments and receipts, to look at only.
 class TuitionScreen extends StatefulWidget {
   const TuitionScreen({super.key});

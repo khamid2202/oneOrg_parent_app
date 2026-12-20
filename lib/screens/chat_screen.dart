@@ -483,6 +483,8 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     return SubPage(
+      // A conversation: pulling down scrolls back, it doesn't reload.
+      refresh: false,
       title: teachers.isEmpty ? context.t('chat.teacher') : teachers,
       subtitle: child == null ? null : [child.shortName, child.className].where((s) => s.isNotEmpty).join(' · '),
       actions: [

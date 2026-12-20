@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n/l10n.dart';
+import '../state/query_cache.dart';
 import '../util/dates.dart';
 import 'theme.dart';
 
@@ -10,43 +12,67 @@ class PageTitle extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Semantics(
-        header: true,
-        child: Text(text, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.2)),
-      );
+    header: true,
+    child: Text(text, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, height: 1.2)),
+  );
 }
 
 /// A pushed page: a title, a back button and [child] below.
 class SubPage extends StatelessWidget {
-  const SubPage({super.key, required this.title, required this.child, this.actions, this.subtitle});
+  const SubPage({
+    super.key,
+    required this.title,
+    required this.child,
+    this.actions,
+    this.subtitle,
+    this.refresh = true,
+  });
   final String title;
   final String? subtitle;
   final Widget child;
   final List<Widget>? actions;
+
+  /// Pull down to load the page again. Off for a page with its own (a chat).
+  final bool refresh;
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-              if (subtitle case final s? when s.isNotEmpty)
-                Text(s,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: context.c.muted)),
-            ],
+    appBar: AppBar(
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
           ),
-          actions: actions,
-          bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(1),
-            child: Divider(height: 1, thickness: 1, color: context.c.line),
-          ),
-        ),
-        body: child,
-      );
+          if (subtitle case final s? when s.isNotEmpty)
+            Text(
+              s,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: context.c.muted),
+            ),
+        ],
+      ),
+      actions: actions,
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(1),
+        child: Divider(height: 1, thickness: 1, color: context.c.line),
+      ),
+    ),
+    body: refresh ? PullToRefresh(child: child) : child,
+  );
+}
+
+/// Pull down to load again everything the page shows.
+class PullToRefresh extends StatelessWidget {
+  const PullToRefresh({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      RefreshIndicator(onRefresh: () => context.read<QueryCache>().reloadAll(), child: child);
 }
 
 /// Opens [screen] over the tabs.
@@ -60,14 +86,11 @@ class Panel extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context) => Container(
-        padding: padding,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: context.c.surface,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: child,
-      );
+    padding: padding,
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(color: context.c.surface, borderRadius: BorderRadius.circular(16)),
+    child: child,
+  );
 }
 
 /// Rows inside a [Panel], with dividers between them.
@@ -76,15 +99,15 @@ class PanelList extends StatelessWidget {
   final List<Widget> children;
   @override
   Widget build(BuildContext context) => Panel(
-        child: Column(
-          children: [
-            for (var i = 0; i < children.length; i++) ...[
-              if (i > 0) Divider(height: 1, thickness: 1, color: context.c.line),
-              children[i],
-            ],
-          ],
-        ),
-      );
+    child: Column(
+      children: [
+        for (var i = 0; i < children.length; i++) ...[
+          if (i > 0) Divider(height: 1, thickness: 1, color: context.c.line),
+          children[i],
+        ],
+      ],
+    ),
+  );
 }
 
 class SectionTitle extends StatelessWidget {
@@ -93,17 +116,19 @@ class SectionTitle extends StatelessWidget {
   final Widget? trailing;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(text,
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.c.muted)),
-            ),
-            ?trailing,
-          ],
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.c.muted),
+          ),
         ),
-      );
+        ?trailing,
+      ],
+    ),
+  );
 }
 
 class Avatar extends StatelessWidget {
@@ -112,12 +137,8 @@ class Avatar extends StatelessWidget {
   final String? url;
   final double size;
 
-  String get _initials => name
-      .trim()
-      .split(RegExp(r'\s+'))
-      .take(2)
-      .map((p) => p.isEmpty ? '' : p[0].toUpperCase())
-      .join();
+  String get _initials =>
+      name.trim().split(RegExp(r'\s+')).take(2).map((p) => p.isEmpty ? '' : p[0].toUpperCase()).join();
 
   @override
   Widget build(BuildContext context) {
@@ -126,13 +147,14 @@ class Avatar extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(color: context.c.accentSoft, shape: BoxShape.circle),
-      child: Text(_initials,
-          style: TextStyle(color: context.c.accentInk, fontWeight: FontWeight.w600, fontSize: size * 0.32)),
+      child: Text(
+        _initials,
+        style: TextStyle(color: context.c.accentInk, fontWeight: FontWeight.w600, fontSize: size * 0.32),
+      ),
     );
     if (url == null || url!.isEmpty) return fallback;
     return ClipOval(
-      child: Image.network(url!, width: size, height: size, fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => fallback),
+      child: Image.network(url!, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, _, _) => fallback),
     );
   }
 }
@@ -159,11 +181,14 @@ class Pill extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (leading != null) ...[leading!, const SizedBox(width: 6)],
-              Text(label,
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: selected ? Theme.of(context).colorScheme.onPrimary : c.muted)),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: selected ? Theme.of(context).colorScheme.onPrimary : c.muted,
+                ),
+              ),
             ],
           ),
         ),
@@ -178,14 +203,14 @@ class PillRow extends StatelessWidget {
   final List<Widget> children;
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          children: [
-            for (var i = 0; i < children.length; i++) ...[if (i > 0) const SizedBox(width: 6), children[i]],
-          ],
-        ),
-      );
+    scrollDirection: Axis.horizontal,
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: Row(
+      children: [
+        for (var i = 0; i < children.length; i++) ...[if (i > 0) const SizedBox(width: 6), children[i]],
+      ],
+    ),
+  );
 }
 
 class Badge2 extends StatelessWidget {
@@ -194,10 +219,13 @@ class Badge2 extends StatelessWidget {
   final Color bg, fg;
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
-        child: Text(text, style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w500)),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
+    child: Text(
+      text,
+      style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w500),
+    ),
+  );
 }
 
 /// Colours per attendance status.
@@ -211,7 +239,11 @@ class Badge2 extends StatelessWidget {
     'excused' => const Color(0xFF0EA5E9),
     _ => const Color(0xFF94A3B8),
   };
-  return (solid: solid, bg: soft(solid), fg: dark ? Color.lerp(solid, Colors.white, 0.35)! : Color.lerp(solid, Colors.black, 0.25)!);
+  return (
+    solid: solid,
+    bg: soft(solid),
+    fg: dark ? Color.lerp(solid, Colors.white, 0.35)! : Color.lerp(solid, Colors.black, 0.25)!,
+  );
 }
 
 class AttendanceBadge extends StatelessWidget {
@@ -249,13 +281,13 @@ class ScoreText extends StatelessWidget {
   final bool missed;
   @override
   Widget build(BuildContext context) => Text(
-        fmtNum(score),
-        style: TextStyle(
-          fontSize: 18,
-          fontWeight: missed ? FontWeight.w500 : FontWeight.w700,
-          color: missed ? context.c.muted : scoreColor(context, score),
-        ),
-      );
+    fmtNum(score),
+    style: TextStyle(
+      fontSize: 18,
+      fontWeight: missed ? FontWeight.w500 : FontWeight.w700,
+      color: missed ? context.c.muted : scoreColor(context, score),
+    ),
+  );
 }
 
 /// "‹ November 2026 ›"
@@ -271,8 +303,10 @@ class MonthNav extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: Text(Fmt(context.lang).month(month),
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          child: Text(
+            Fmt(context.lang).month(month),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          ),
         ),
         IconButton(
           tooltip: context.t('common.previous'),

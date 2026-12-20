@@ -20,6 +20,7 @@ import 'grades_screen.dart';
 import 'homework_screen.dart';
 import 'menu_screen.dart';
 import 'more_screens.dart';
+import 'tuition_screen.dart';
 import '../widgets/charts.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -37,17 +38,17 @@ class HomeScreen extends StatelessWidget {
     final children = context.watch<Children>();
     return RefreshIndicator(
       onRefresh: () async {
-        // Drop what this screen shows so every card loads again.
-        context.read<QueryCache>().clear();
+        // Every card loads again, keeping what it shows until the new answer
+        // comes (emptying the cache instead left them as placeholders).
+        final cache = context.read<QueryCache>();
         context.read<Payments>().refresh([for (final c in children.list) c.id]);
-        await children.load();
+        await Future.wait([children.load(), cache.reloadAll()]);
       },
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
           PageTitle(Fmt(context.lang).dayLong(DateTime.now())),
           const SizedBox(height: 12),
-          const PaymentNotices(),
           if (children.child case final c?) ChildSummary(key: ValueKey(c.id), child: c, onOpen: onOpen),
         ],
       ),
@@ -108,8 +109,12 @@ class ChildSummary extends StatelessWidget {
                 const SizedBox(height: 12),
                 _WatchCard(rows: watch, onTap: () => push(const AttendanceScreen())),
               ],
-              _HomeworkCard(childId: id),
+              // Payment after the day's attendance: this child's card, then
+              // any brother or sister whose tuition is late.
+              _TuitionCard(child: child),
+              PaymentNotices(except: id, top: 12),
               _MenuCard(childId: id),
+              _HomeworkCard(childId: id),
               const SizedBox(height: 20),
               if (gradesQ.loading)
                 const LoadingState(padding: 0)
@@ -318,6 +323,113 @@ class _HomeworkCard extends StatelessWidget {
 }
 
 /// Today's meals; nothing when the chef hasn't published today.
+/// This month's tuition. Paid: a green line. Unpaid before the school's
+/// warning day (the middle of the month): a quiet reminder with the amount.
+/// Unpaid after it: "Toʻlash kerak …" in red. Only once the school has
+/// switched tuition on.
+class _TuitionCard extends StatelessWidget {
+  const _TuitionCard({required this.child});
+  final Child child;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = context.watch<Payments>().of(child.id);
+    if (status.locked) return const SizedBox.shrink();
+    return Query<Json>(
+      cacheKey: TuitionScreen.cacheKey(child.id),
+      load: () => context.read<ParentApi>().invoices(child.id),
+      builder: (context, q) {
+        final data = q.data;
+        final rows = (data?['result'] as List?)?.cast<Json>() ?? const [];
+        if (data?['enabled'] != true) return const SizedBox.shrink();
+        final now = DateTime.now();
+        final month = TuitionMonth.of(rows, now);
+        // The server says it's late (this month or an older one): red, with
+        // everything owed and when the app closes.
+        final late = status.warned && (status.owed ?? 0) > 0;
+        if (month == null && !late) return const SizedBox.shrink();
+        final f = Fmt(context.lang);
+        final c = context.c;
+        final stage = late ? TuitionStage.late : month!.stage(now, status.warningDay);
+        final color = switch (stage) {
+          TuitionStage.paid => scoreColor(context, 100),
+          TuitionStage.reminder => scoreColor(context, 50),
+          TuitionStage.late => scoreColor(context, 0),
+        };
+        final name = f.month(DateTime(now.year, now.month));
+        final amount = money(context, late ? status.owed : month!.left);
+        final (String title, String note) = switch (stage) {
+          TuitionStage.paid => (context.t('home.tuitionPaid', {'month': name}), ''),
+          TuitionStage.reminder => (
+            context.t('home.tuitionDue', {'month': name, 'amount': amount}),
+            context.t('home.tuitionDueBy', {'date': f.day(DateTime(now.year, now.month, status.warningDay))}),
+          ),
+          TuitionStage.late => (
+            context.t('home.tuitionLate', {'amount': amount}),
+            switch (status.daysLeft) {
+              _ when !status.warned => name,
+              null || <= 0 => context.t('payment.anyTime'),
+              1 => context.t('payment.tomorrow', {'date': f.day(status.lockDate!)}),
+              final days => context.t('payment.inDays', {'days': days, 'date': f.day(status.lockDate!)}),
+            },
+          ),
+        };
+        void open() => openPage(context, const TuitionScreen());
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Material(
+            color: stage == TuitionStage.paid ? c.surface : Color.alphaBlend(color.withValues(alpha: 0.12), c.surface),
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: open,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    Icon(
+                      switch (stage) {
+                        TuitionStage.paid => Icons.check_circle_outline,
+                        TuitionStage.reminder => Icons.schedule,
+                        TuitionStage.late => Icons.error_outline,
+                      },
+                      color: color,
+                      size: 22,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: stage == TuitionStage.reminder ? c.ink : color,
+                            ),
+                          ),
+                          if (note.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(note, style: TextStyle(fontSize: 13, height: 1.35, color: c.muted)),
+                          ],
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right, size: 20, color: c.muted),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// One row after the payment: "Bugungi menyu", today's dishes, and a tap
+/// to the week's menu. Hidden while the school has no menu this week.
 class _MenuCard extends StatelessWidget {
   const _MenuCard({required this.childId});
   final int childId;
@@ -326,19 +438,56 @@ class _MenuCard extends StatelessWidget {
   Widget build(BuildContext context) => MenuQuery(
     childId: childId,
     builder: (context, q) {
-      final meals = q.data == null ? const <(String, Json)>[] : mealsOf(q.data!, today());
-      if (meals.isEmpty) return const SizedBox.shrink();
-      void open() => openPage(context, const MenuScreen());
+      final data = q.data;
+      if (data == null || !hasMenu(data)) return const SizedBox.shrink();
+      final c = context.c;
+      final meals = mealsOf(data, today());
+      final note = meals.isEmpty
+          ? context.t('menu.noneToday')
+          : [
+              for (final (meal, m) in meals)
+                if (dishesOf(m, context.lang) case final d when d.isNotEmpty)
+                  '${context.t('menu.meal.$meal')}: ${d.join(', ')}',
+            ].join(' · ');
       return Padding(
-        padding: const EdgeInsets.only(top: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _Heading(context.t('menu.today'), onAll: open),
-            PanelList(
-              children: [for (final (meal, m) in meals) MealRow(meal: meal, data: m, short: true, onTap: open)],
+        padding: const EdgeInsets.only(top: 12),
+        child: Material(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => openPage(context, const MenuScreen()),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Icon(Icons.restaurant_outlined, color: c.accent, size: 22),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          context.t('menu.today'),
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                        ),
+                        if (note.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            note,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, height: 1.35, color: c.muted),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, size: 20, color: c.muted),
+                ],
+              ),
             ),
-          ],
+          ),
         ),
       );
     },

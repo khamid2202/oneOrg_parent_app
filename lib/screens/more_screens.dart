@@ -26,7 +26,7 @@ import 'summary_screen.dart';
 typedef Json = Map<String, dynamic>;
 
 /// Shown in Settings; keep in step with `version:` in pubspec.yaml.
-const kAppVersion = '1.2.4';
+const kAppVersion = '1.2.5';
 
 List<Json> _list(Object? v) => (v as List? ?? const []).cast<Json>();
 
@@ -1202,6 +1202,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
         return SubPage(
           title: context.t('nav.notifications'),
+          refresh: false,
           actions: [
             if (hasUnread)
               IconButton(
@@ -1928,6 +1929,7 @@ class _PasskeysScreenState extends State<PasskeysScreen> {
         }
         return SubPage(
           title: context.t('passkey.title'),
+          refresh: false,
           child: RefreshIndicator(
             onRefresh: q.reload,
             child: ListView(

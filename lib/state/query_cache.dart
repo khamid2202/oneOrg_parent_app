@@ -18,6 +18,15 @@ class QueryCache {
   /// to the app): reload what is on screen, showing the old data meanwhile.
   void refresh() => _stale.fire();
 
+  /// [refresh], then wait until what is on screen has loaded again (for
+  /// pull-to-refresh). A failed load shows on its own card, not here.
+  Future<void> reloadAll() async {
+    _stale.fire();
+    // The pages start their loads after the signal.
+    await Future<void>.delayed(Duration.zero);
+    await Future.wait([for (final f in _inflight.values) f.then((_) {}, onError: (_) {})]);
+  }
+
   bool has(String key) => _data.containsKey(key);
   T? peek<T>(String key) => _data[key] as T?;
 

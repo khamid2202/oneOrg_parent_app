@@ -25,6 +25,7 @@ import 'package:oneorg_parents/state/push.dart';
 import 'package:oneorg_parents/state/query_cache.dart';
 import 'package:oneorg_parents/state/settings.dart';
 import 'package:oneorg_parents/util/dates.dart';
+import 'package:oneorg_parents/widgets/charts.dart';
 import 'package:oneorg_parents/widgets/chat_photo.dart';
 import 'package:oneorg_parents/widgets/emoji_panel.dart';
 import 'package:oneorg_parents/widgets/paper_menu_viewer.dart';
@@ -227,6 +228,14 @@ void main() {
           await tester.tap(find.byTooltip(tr(lang, 'menu.next')), warnIfMissed: false);
           await wait(tester, 1);
           expect(find.text(tr(lang, 'menu.thisWeek')), findsOneWidget);
+          // A meal card opens the meal on its own page.
+          final card = find.byType(MealCard).first;
+          await tester.ensureVisible(card);
+          await wait(tester, 1);
+          await tester.tap(card);
+          await wait(tester, 1);
+          expect(find.byType(MealPage), findsOneWidget);
+          await close(tester);
         }
         if (page == 'nav.points') {
           expect(find.text(r'$36.54'), findsOneWidget);
@@ -314,6 +323,85 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   }, skip: DateTime.now().weekday == DateTime.sunday);
 
+  testWidgets('home shows what is left to pay for the tuition, and opens the tuition page', (tester) async {
+    // Not late: a late child gets the warning notice instead of this card.
+    final before = MockAdapter.paymentStates[100];
+    MockAdapter.paymentStates.remove(100);
+    addTearDown(() => MockAdapter.paymentStates[100] = before!);
+    await start(tester, 'en');
+    await wait(tester, 3);
+    final owed = find.textContaining('1 250 000');
+    await tester.scrollUntilVisible(owed, 200, scrollable: find.byType(Scrollable).first);
+    expect(owed, findsOneWidget);
+    await tester.tap(owed);
+    await wait(tester, 2);
+    expect(find.text(tr('en', 'tuition.section.due')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets("home has today's menu after the payment, and it opens the week's menu", (tester) async {
+    await start(tester, 'en');
+    await wait(tester, 3);
+    final menu = find.text(tr('en', 'menu.today'));
+    expect(menu, findsOneWidget);
+    final late = find.textContaining('1 250 000');
+    expect(tester.getTopLeft(menu).dy, greaterThan(tester.getTopLeft(late.first).dy));
+    await tester.ensureVisible(menu);
+    await tester.tap(menu);
+    await wait(tester, 2);
+    expect(find.text(tr('en', 'menu.title')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('30 days on the grades page shows the scores as a line, not one average', (tester) async {
+    await start(tester, 'en');
+    await wait(tester, 3);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tr('en', 'nav.grades'))));
+    await wait(tester, 2);
+    await tester.tap(find.text(tr('en', 'grades.period.days30')));
+    await wait(tester, 2);
+    expect(find.byType(ScoreLineChart), findsOneWidget);
+    expect(find.text(tr('en', 'grades.average')), findsNothing);
+    await tester.tap(find.text(tr('en', 'grades.period.thisWeek')));
+    await wait(tester, 2);
+    expect(find.byType(ScoreLineChart), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('pulling down reloads every tab and inner page', (tester) async {
+    await start(tester, 'en');
+    await wait(tester, 3);
+    Future<void> pull() async {
+      final indicator = find.byType(RefreshIndicator).last;
+      expect(indicator, findsOneWidget);
+      await tester.fling(find.descendant(of: indicator, matching: find.byType(Scrollable)).first, const Offset(0, 400), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.state<RefreshIndicatorState>(indicator).mounted, isTrue);
+      await wait(tester, 2);
+    }
+
+    // Home: the cards keep (and get back) their data, no placeholders left.
+    await pull();
+    expect(find.textContaining('1 250 000'), findsOneWidget);
+    expect(find.text(tr('en', 'menu.today')), findsOneWidget);
+
+    for (final tab in ['nav.schedule', 'nav.more']) {
+      await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tr('en', tab))));
+      await wait(tester, 2);
+      await pull();
+    }
+    await tester.tap(find.text(tr('en', 'homework.title')));
+    await wait(tester, 2);
+    await pull();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets('an absence is sent, listed and taken back', (tester) async {
     await start(tester, 'en');
     await wait(tester, 3);
@@ -362,9 +450,11 @@ void main() {
 
       await start(tester, lang);
       await wait(tester, 3);
-      expect(find.byType(PaymentNotice), findsOneWidget);
-      expect(find.textContaining('1 250 000'), findsOneWidget);
-      await tap(find.byType(PaymentNotice));
+      // The open child's late tuition is one red card, after the attendance.
+      final late = find.text(tr(lang, 'home.tuitionLate', {'amount': tr(lang, 'tuition.sum', {'amount': '1 250 000'})}));
+      expect(late, findsOneWidget);
+      expect(find.byType(PaymentNotice), findsNothing);
+      await tap(late);
       expect(find.text(t('tuition.section.due')), findsOneWidget);
 
       // A paid month, its payments, and one receipt.

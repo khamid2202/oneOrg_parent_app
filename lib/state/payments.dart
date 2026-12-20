@@ -8,10 +8,11 @@ import 'query_cache.dart';
 
 /// Where one child stands with the tuition (GET /parent/payment-status).
 class PaymentStatus {
-  const PaymentStatus({this.state = 'ok', this.lockDate, this.daysLeft, this.extraTimeUntil, this.owed, this.months = const []});
+  const PaymentStatus({this.state = 'ok', this.warningDay = 15, this.lockDate, this.daysLeft, this.extraTimeUntil, this.owed, this.months = const []});
 
   factory PaymentStatus.fromJson(Map<String, dynamic> json) => PaymentStatus(
         state: '${json['state'] ?? 'ok'}',
+        warningDay: asNum(json['warning_day'])?.toInt() ?? 15,
         lockDate: json['lock_date'] as String?,
         daysLeft: asNum(json['days_left'])?.toInt(),
         extraTimeUntil: json['extra_time_until'] as String?,
@@ -23,6 +24,10 @@ class PaymentStatus {
       );
 
   final String state;
+
+  /// The day of the month from which unpaid tuition is late (the school's
+  /// setting; the 15th unless changed).
+  final int warningDay;
   final String? lockDate;
   final int? daysLeft;
   final String? extraTimeUntil;

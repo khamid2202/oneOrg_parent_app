@@ -40,6 +40,13 @@ List<(String, Json)> mealsOf(Json week, String date) {
   ];
 }
 
+/// Whether any day of [week] has a meal.
+bool hasMenu(Json week) => _list(week['days']).any((d) => (d['meals'] as Map?)?.isNotEmpty ?? false);
+
+/// A meal's dish names in [lang], blanks left out.
+List<String> dishesOf(Json meal, String lang) =>
+    [for (final d in _list(meal['dishes'])) dishName(d, lang)]..removeWhere((d) => d.isEmpty);
+
 /// The Monday of the week [day] (YYYY-MM-DD) is in, as YYYY-MM-DD.
 String weekOf(String day) => iso(mondayOf(toDate(day)));
 
@@ -107,6 +114,8 @@ class _MenuScreenState extends State<MenuScreen> {
           final sunday = iso(toDate(_week).add(const Duration(days: 6)));
           // A whole week is short; one column lets it open at today.
           return SingleChildScrollView(
+            // Pull-to-refresh works even when the week fits on screen.
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -163,10 +172,9 @@ class _MenuScreenState extends State<MenuScreen> {
                             ? '${context.t('common.today')} · ${fmt.dayLong(day['date'])}'
                             : fmt.dayLong(day['date']),
                       ),
-                      PanelList(
-                        children: [
-                          for (final (meal, m) in mealsOf(data, '${day['date']}')) MealRow(meal: meal, data: m),
-                        ],
+                      _DayMeals(
+                        date: '${day['date']}',
+                        meals: {for (final (meal, m) in mealsOf(data, '${day['date']}')) meal: m},
                       ),
                       const SizedBox(height: 16),
                     ],
@@ -180,85 +188,175 @@ class _MenuScreenState extends State<MenuScreen> {
   }
 }
 
-/// A meal: its name, the dishes, and the chef's photo if there is one.
-class MealRow extends StatelessWidget {
-  const MealRow({super.key, required this.meal, required this.data, this.short = false, this.onTap});
-  final String meal;
-  final Json data;
+/// A day: four cards, two by two (breakfast, lunch, snack, dinner), each with
+/// its dishes; a meal the school didn't serve says so.
+class _DayMeals extends StatelessWidget {
+  const _DayMeals({required this.date, required this.meals});
+  final String date;
+  final Map<String, Json> meals;
 
-  /// Home: the dishes on one line, no photo.
-  final bool short;
-  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) {
+    Widget pair(String a, String b) => IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: MealCard(date: date, meal: a, data: meals[a]),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: MealCard(date: date, meal: b, data: meals[b]),
+          ),
+        ],
+      ),
+    );
+    return Column(children: [pair(kMeals[0], kMeals[1]), const SizedBox(height: 10), pair(kMeals[2], kMeals[3])]);
+  }
+}
+
+/// One meal of the day as a card: its name, then the dishes.
+class MealCard extends StatelessWidget {
+  const MealCard({super.key, required this.date, required this.meal, required this.data});
+  final String date;
+  final String meal;
+  final Json? data;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final lang = context.lang;
-    final dishes = [for (final d in _list(data['dishes'])) dishName(d, lang)]..removeWhere((d) => d.isEmpty);
-    final photo = short ? null : Uri.tryParse('${data['photo_url'] ?? ''}');
+    final dishes = data == null ? const <String>[] : dishesOf(data!, context.lang);
+    final photo = Uri.tryParse('${data?['photo_url'] ?? ''}');
     final hasPhoto = photo != null && photo.isScheme('https');
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final card = Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Icon(_mealIcons[meal], size: 22, color: c.accent),
-              const SizedBox(width: 12),
+              Icon(_mealIcons[meal], size: 18, color: c.accent),
+              const SizedBox(width: 6),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.t('menu.meal.$meal'),
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.accentInk),
-                    ),
-                    const SizedBox(height: 2),
-                    if (short)
-                      Text(
-                        dishes.join(', '),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 15),
-                      )
-                    else
-                      for (final d in dishes) Text(d, style: const TextStyle(fontSize: 15, height: 1.4)),
-                  ],
+                child: Text(
+                  context.t('menu.meal.$meal'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.accentInk),
                 ),
               ),
-              if (hasPhoto) ...[const SizedBox(width: 12), _Photo(url: photo.toString())],
             ],
           ),
-        ),
+          const SizedBox(height: 8),
+          if (dishes.isEmpty)
+            Text('—', style: TextStyle(fontSize: 14, color: c.muted))
+          else
+            for (final d in dishes) Text(d, style: const TextStyle(fontSize: 14, height: 1.4)),
+          if (hasPhoto) ...[const SizedBox(height: 6), const _HasPhoto()],
+        ],
+      ),
+    );
+    return Material(
+      color: c.surface,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: data == null
+          ? card
+          : InkWell(
+              onTap: () => openPage(context, MealPage(date: date, meal: meal, data: data!)),
+              child: card,
+            ),
+    );
+  }
+}
+
+/// A meal on its own page: the day, every dish, and the cook's photo.
+class MealPage extends StatelessWidget {
+  const MealPage({super.key, required this.date, required this.meal, required this.data});
+  final String date;
+  final String meal;
+  final Json data;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final dishes = dishesOf(data, context.lang);
+    final photo = Uri.tryParse('${data['photo_url'] ?? ''}');
+    final url = photo != null && photo.isScheme('https') ? photo.toString() : null;
+    return SubPage(
+      title: context.t('menu.meal.$meal'),
+      subtitle: Fmt(context.lang).dayLong(date),
+      refresh: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        children: [
+          if (url != null) ...[
+            GestureDetector(
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _PhotoView(url: url))),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: AspectRatio(
+                  aspectRatio: 4 / 3,
+                  child: Image.network(
+                    url,
+                    fit: BoxFit.cover,
+                    loadingBuilder: (_, image, progress) => progress == null
+                        ? image
+                        : ColoredBox(
+                            color: c.sunken,
+                            child: const Center(child: CircularProgressIndicator()),
+                          ),
+                    errorBuilder: (_, _, _) => ColoredBox(
+                      color: c.sunken,
+                      child: Icon(Icons.broken_image_outlined, color: c.muted, size: 40),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (dishes.isEmpty)
+            Text('—', style: TextStyle(color: c.muted))
+          else
+            PanelList(
+              children: [
+                for (final d in dishes)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                    child: Row(
+                      children: [
+                        Icon(_mealIcons[meal], size: 18, color: c.accent),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text(d, style: const TextStyle(fontSize: 16))),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+        ],
       ),
     );
   }
 }
 
-class _Photo extends StatelessWidget {
-  const _Photo({required this.url});
-  final String url;
+/// On a card: the cook added a photo (it opens with the meal).
+class _HasPhoto extends StatelessWidget {
+  const _HasPhoto();
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final placeholder = Container(width: 64, height: 64, color: c.line);
-    return GestureDetector(
-      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _PhotoView(url: url))),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Image.network(
-          url,
-          width: 64,
-          height: 64,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => placeholder,
-          loadingBuilder: (_, image, progress) => progress == null ? image : placeholder,
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.image_outlined, size: 16, color: c.accent),
+        const SizedBox(width: 4),
+        Text(
+          context.t('menu.photo'),
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.accentInk),
         ),
-      ),
+      ],
     );
   }
 }

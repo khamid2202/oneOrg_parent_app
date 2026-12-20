@@ -27,33 +27,39 @@ class MoreTab extends StatelessWidget {
     return Query<Map<String, dynamic>>(
       cacheKey: TuitionScreen.cacheKey(child.id),
       load: () => context.read<ParentApi>().invoices(child.id),
-      builder: (context, tuition) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        children: [
-          PageTitle(context.t('nav.more')),
-          const SizedBox(height: 12),
-          // What the school closed for unpaid tuition.
-          if (!locked) ...[
-            PanelList(children: [
-              _Row(Icons.event_available_outlined, 'nav.attendance', () => const AttendanceScreen()),
-              _Row(Icons.menu_book_outlined, 'homework.title', () => const HomeworkScreen()),
-              _Row(Icons.restaurant_menu_outlined, 'menu.title', () => const MenuScreen()),
-              _Row(Icons.insights_outlined, 'summary.title', () => const SummaryScreen()),
-              _Row(Icons.school_outlined, 'nav.exams', () => const ExamsScreen()),
-              _Row(Icons.emoji_events_outlined, 'nav.points', () => const PointsScreen()),
-              _Row(Icons.event_outlined, 'nav.calendar', () => const CalendarScreen()),
-            ]),
+      builder: (context, tuition) => PullToRefresh(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          children: [
+            PageTitle(context.t('nav.more')),
+            const SizedBox(height: 12),
+            // What the school closed for unpaid tuition.
+            if (!locked) ...[
+              PanelList(
+                children: [
+                  _Row(Icons.event_available_outlined, 'nav.attendance', () => const AttendanceScreen()),
+                  _Row(Icons.menu_book_outlined, 'homework.title', () => const HomeworkScreen()),
+                  _Row(Icons.restaurant_menu_outlined, 'menu.title', () => const MenuScreen()),
+                  _Row(Icons.insights_outlined, 'summary.title', () => const SummaryScreen()),
+                  _Row(Icons.school_outlined, 'nav.exams', () => const ExamsScreen()),
+                  _Row(Icons.emoji_events_outlined, 'nav.points', () => const PointsScreen()),
+                  _Row(Icons.event_outlined, 'nav.calendar', () => const CalendarScreen()),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
+            PanelList(
+              children: [
+                _Row(Icons.event_busy_outlined, 'absence.title', () => const AbsenceScreen()),
+                // Only once the school has switched it on.
+                if (tuition.data?['enabled'] == true)
+                  _Row(Icons.receipt_long_outlined, 'tuition.title', () => const TuitionScreen()),
+              ],
+            ),
             const SizedBox(height: 16),
+            PanelList(children: [_Row(Icons.settings_outlined, 'nav.settings', () => const SettingsScreen())]),
           ],
-          PanelList(children: [
-            _Row(Icons.event_busy_outlined, 'absence.title', () => const AbsenceScreen()),
-            // Only once the school has switched it on.
-            if (tuition.data?['enabled'] == true)
-              _Row(Icons.receipt_long_outlined, 'tuition.title', () => const TuitionScreen()),
-          ]),
-          const SizedBox(height: 16),
-          PanelList(children: [_Row(Icons.settings_outlined, 'nav.settings', () => const SettingsScreen())]),
-        ],
+        ),
       ),
     );
   }

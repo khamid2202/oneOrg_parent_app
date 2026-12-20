@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
+import '../util/dates.dart';
+import 'common.dart' show scoreColor;
 import 'theme.dart';
 
 void _text(
@@ -18,7 +20,12 @@ void _text(
   final tp = TextPainter(
     text: TextSpan(
       text: s,
-      style: TextStyle(fontFamily: kFont, fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w500),
+      style: TextStyle(
+        fontFamily: kFont,
+        fontSize: size,
+        color: color,
+        fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+      ),
     ),
     textAlign: align,
     textDirection: TextDirection.ltr,
@@ -330,7 +337,14 @@ class _Bar extends StatelessWidget {
 
 /// "▲ 6" in green, "▼ 3" in red, "=" when level; nothing without both weeks.
 class DeltaText extends StatelessWidget {
-  const DeltaText({super.key, required this.now, required this.before, this.align = TextAlign.left, this.suffix = '', this.level = '='});
+  const DeltaText({
+    super.key,
+    required this.now,
+    required this.before,
+    this.align = TextAlign.left,
+    this.suffix = '',
+    this.level = '=',
+  });
   final double? now, before;
   final TextAlign align;
   final String suffix;
@@ -401,107 +415,99 @@ class HeroChartCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       color: kHeroFill,
       child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: white.withValues(alpha: 0.8),
-                        ),
-                      ),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: white.withValues(alpha: 0.8)),
                     ),
-                    if (badge != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: white.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          badge!,
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: white),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0, end: value ?? 0),
-                      duration: const Duration(milliseconds: 900),
-                      curve: Curves.easeOutCubic,
-                      builder: (context, v, _) => Text(
-                        value == null ? (loading ? '…' : '—') : '${v.round()}',
-                        style: const TextStyle(
-                          fontSize: 48,
-                          height: 1.05,
-                          fontWeight: FontWeight.w800,
-                          color: white,
-                          letterSpacing: -1,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4, bottom: 8),
-                      child: Text(
-                        unit,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                          color: white.withValues(alpha: 0.7),
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-                    if (value != null && before != null)
-                      Flexible(
-                        flex: 3,
-                        child: _ChangePill(now: value!, before: before!, label: changeLabel, suffix: changeSuffix),
-                      ),
-                  ],
-                ),
-                if (note != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(note!, style: TextStyle(fontSize: 12, color: white.withValues(alpha: 0.8))),
                   ),
-                const SizedBox(height: 10),
-                if (cur != null && prev != null)
-                  WeekBarChart(
-                    current: cur,
-                    previous: prev,
-                    labels: labels,
-                    todayIndex: todayIndex,
-                    labelEvery: labelEvery,
-                    ink: white,
-                    unit: unit == '%' ? '%' : '',
-                  )
-                else
-                  const SizedBox(height: 150),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 4,
-                  children: [
-                    _Legend(label: currentLabel),
-                    _Legend(label: previousLabel, pale: true),
-                  ],
+                  if (badge != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: white.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        badge!,
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: white),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: value ?? 0),
+                    duration: const Duration(milliseconds: 900),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, v, _) => Text(
+                      value == null ? (loading ? '…' : '—') : '${v.round()}',
+                      style: const TextStyle(
+                        fontSize: 48,
+                        height: 1.05,
+                        fontWeight: FontWeight.w800,
+                        color: white,
+                        letterSpacing: -1,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4, bottom: 8),
+                    child: Text(
+                      unit,
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: white.withValues(alpha: 0.7)),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (value != null && before != null)
+                    Flexible(
+                      flex: 3,
+                      child: _ChangePill(now: value!, before: before!, label: changeLabel, suffix: changeSuffix),
+                    ),
+                ],
+              ),
+              if (note != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(note!, style: TextStyle(fontSize: 12, color: white.withValues(alpha: 0.8))),
                 ),
-              ],
-            ),
+              const SizedBox(height: 10),
+              if (cur != null && prev != null)
+                WeekBarChart(
+                  current: cur,
+                  previous: prev,
+                  labels: labels,
+                  todayIndex: todayIndex,
+                  labelEvery: labelEvery,
+                  ink: white,
+                  unit: unit == '%' ? '%' : '',
+                )
+              else
+                const SizedBox(height: 150),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 16,
+                runSpacing: 4,
+                children: [
+                  _Legend(label: currentLabel),
+                  _Legend(label: previousLabel, pale: true),
+                ],
+              ),
+            ],
           ),
         ),
+      ),
     );
   }
 }
@@ -521,7 +527,11 @@ class _ChangePill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: d == 0 ? const Color(0xFF6E6A82) : (d > 0 ? const Color(0xFF059669) : const Color(0xFFE11D48))),
+          Icon(
+            icon,
+            size: 16,
+            color: d == 0 ? const Color(0xFF6E6A82) : (d > 0 ? const Color(0xFF059669) : const Color(0xFFE11D48)),
+          ),
           const SizedBox(width: 4),
           Flexible(
             child: Text(
@@ -556,7 +566,11 @@ class _Legend extends StatelessWidget {
       const SizedBox(width: 6),
       Text(
         label,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Colors.white.withValues(alpha: pale ? 0.8 : 1)),
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: Colors.white.withValues(alpha: pale ? 0.8 : 1),
+        ),
       ),
     ],
   );
@@ -731,3 +745,255 @@ class _Column extends StatelessWidget {
     );
   }
 }
+
+/// Scores over time as one line on a 0–100 scale: one point per day that has
+/// a score, spaced by date, so a week without lessons shows as a gap in time.
+/// Tap (or drag) to read a day.
+class ScoreLineChart extends StatefulWidget {
+  const ScoreLineChart({super.key, required this.points, required this.start, required this.end, this.height = 180});
+
+  /// Day and its score, oldest first.
+  final List<(DateTime, double)> points;
+
+  /// The period shown, so the line sits where its days are.
+  final DateTime start, end;
+  final double height;
+
+  @override
+  State<ScoreLineChart> createState() => _ScoreLineChartState();
+}
+
+class _ScoreLineChartState extends State<ScoreLineChart> {
+  int? _selected;
+
+  void _pick(Offset local, double width) {
+    if (widget.points.isEmpty) return;
+    var best = 0;
+    var bestDx = double.infinity;
+    for (final (i, p) in widget.points.indexed) {
+      final dx = (_LinePainter.xOf(p.$1, widget.start, widget.end, width) - local.dx).abs();
+      if (dx < bestDx) {
+        bestDx = dx;
+        best = i;
+      }
+    }
+    setState(() => _selected = best);
+  }
+
+  _LinePainter _painter(BuildContext context, double width) {
+    final f = Fmt(context.lang);
+    return _LinePainter(
+      points: widget.points,
+      start: widget.start,
+      end: widget.end,
+      ink: context.c.ink,
+      line: context.c.accent,
+      surface: context.c.surface,
+      colorOf: (v) => scoreColor(context, v),
+      selected: _selected,
+      startLabel: f.day(widget.start),
+      endLabel: f.day(widget.end),
+      selectedLabel: _selected == null ? null : f.day(widget.points[_selected!].$1),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (d) => _pick(d.localPosition, box.maxWidth),
+      onHorizontalDragUpdate: (d) => _pick(d.localPosition, box.maxWidth),
+      child: CustomPaint(size: Size(box.maxWidth, widget.height), painter: _painter(context, box.maxWidth)),
+    ),
+  );
+}
+
+class _LinePainter extends CustomPainter {
+  _LinePainter({
+    required this.points,
+    required this.start,
+    required this.end,
+    required this.ink,
+    required this.line,
+    required this.surface,
+    required this.colorOf,
+    required this.selected,
+    required this.startLabel,
+    required this.endLabel,
+    required this.selectedLabel,
+  });
+
+  static const left = 26.0, right = 10.0, top = 30.0, bottom = 22.0;
+
+  final List<(DateTime, double)> points;
+  final DateTime start, end;
+  final Color ink, line, surface;
+  final Color Function(double) colorOf;
+  final int? selected;
+  final String startLabel, endLabel;
+  final String? selectedLabel;
+
+  double x(DateTime d, double width) => xOf(d, start, end, width);
+
+  /// Where a day sits across the chart (also used to find the tapped day).
+  static double xOf(DateTime d, DateTime start, DateTime end, double width) {
+    final span = end.difference(start).inDays;
+    final t = span <= 0 ? 0.5 : (d.difference(start).inDays / span).clamp(0.0, 1.0);
+    return left + (width - left - right) * t;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = size.height - top - bottom;
+    double y(double v) => top + h * (1 - v.clamp(0, 100) / 100);
+
+    final grid = Paint()
+      ..color = ink.withValues(alpha: 0.14)
+      ..strokeWidth = 1;
+    for (final v in [0.0, 50.0, 100.0]) {
+      canvas.drawLine(Offset(left, y(v)), Offset(size.width - right, y(v)), grid);
+      _text(
+        canvas,
+        v.round().toString(),
+        Offset(0, y(v) - 6),
+        10,
+        ink.withValues(alpha: 0.5),
+        width: 22,
+        align: TextAlign.right,
+      );
+    }
+    _text(canvas, startLabel, Offset(left, size.height - 14), 10, ink.withValues(alpha: 0.5), width: 60);
+    _text(
+      canvas,
+      endLabel,
+      Offset(size.width - right - 60, size.height - 14),
+      10,
+      ink.withValues(alpha: 0.5),
+      width: 60,
+      align: TextAlign.right,
+    );
+    if (points.isEmpty) return;
+
+    final offsets = [for (final p in points) Offset(x(p.$1, size.width), y(p.$2))];
+    // The line follows each day averaged with the days either side, so it
+    // shows the trend at a glance (each day's own scores are listed below).
+    final average = threeDayAverage([for (final p in points) p.$2]);
+    final trend = [for (final (i, o) in offsets.indexed) Offset(o.dx, y(average[i]))];
+    if (offsets.length > 1) {
+      final path = smoothPath(trend);
+      // A soft fill under the curve.
+      canvas.drawPath(
+        Path.from(path)
+          ..lineTo(trend.last.dx, top + h)
+          ..lineTo(trend.first.dx, top + h)
+          ..close(),
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [line.withValues(alpha: 0.22), line.withValues(alpha: 0)],
+          ).createShader(Rect.fromLTRB(0, top, size.width, top + h)),
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = line
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5
+          ..strokeJoin = StrokeJoin.round
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    if (selected case final i?) {
+      canvas.drawLine(
+        Offset(offsets[i].dx, top - 4),
+        Offset(offsets[i].dx, top + h),
+        Paint()
+          ..color = ink.withValues(alpha: 0.25)
+          ..strokeWidth = 1,
+      );
+    }
+
+    // Only the line: one dot, on the line, for the day that was tapped.
+    if (selected case final i?) {
+      final value = average[i];
+      canvas.drawCircle(trend[i], 7, Paint()..color = surface);
+      canvas.drawCircle(trend[i], 5.5, Paint()..color = colorOf(value));
+      if (selectedLabel != null) {
+        final label = '$selectedLabel · ${value.round()}';
+        const w = 110.0;
+        final cx = trend[i].dx.clamp(left + w / 2, size.width - right - w / 2);
+        _text(canvas, label, Offset(cx - w / 2, 4), 12, ink, width: w, align: TextAlign.center, bold: true);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LinePainter old) =>
+      old.points != points ||
+      old.selected != selected ||
+      old.ink != ink ||
+      old.line != line ||
+      old.startLabel != startLabel;
+}
+
+/// A smooth curve through [p] (monotone cubic): it passes every point and
+/// never bulges past its neighbours, so it doesn't show scores that weren't.
+Path smoothPath(List<Offset> p) {
+  final path = Path()..moveTo(p.first.dx, p.first.dy);
+  if (p.length < 3) {
+    for (final o in p.skip(1)) {
+      path.lineTo(o.dx, o.dy);
+    }
+    return path;
+  }
+  final n = p.length;
+  final slope = [for (var i = 0; i < n - 1; i++) (p[i + 1].dy - p[i].dy) / math.max(p[i + 1].dx - p[i].dx, 1e-6)];
+  final m = List<double>.filled(n, 0);
+  m[0] = slope[0];
+  m[n - 1] = slope[n - 2];
+  for (var i = 1; i < n - 1; i++) {
+    m[i] = slope[i - 1] * slope[i] <= 0 ? 0 : (slope[i - 1] + slope[i]) / 2;
+  }
+  for (var i = 0; i < n - 1; i++) {
+    if (slope[i] == 0) {
+      m[i] = 0;
+      m[i + 1] = 0;
+      continue;
+    }
+    final a = m[i] / slope[i], b = m[i + 1] / slope[i];
+    final r = a * a + b * b;
+    if (r > 9) {
+      final t = 3 / math.sqrt(r);
+      m[i] = t * a * slope[i];
+      m[i + 1] = t * b * slope[i];
+    }
+  }
+  for (var i = 0; i < n - 1; i++) {
+    final dx = (p[i + 1].dx - p[i].dx) / 3;
+    path.cubicTo(
+      p[i].dx + dx,
+      p[i].dy + m[i] * dx,
+      p[i + 1].dx - dx,
+      p[i + 1].dy - m[i + 1] * dx,
+      p[i + 1].dx,
+      p[i + 1].dy,
+    );
+  }
+  return path;
+}
+
+/// Each value averaged with its neighbours (one each side; the ends use what
+/// they have).
+List<double> threeDayAverage(List<double> v) => [
+  for (var i = 0; i < v.length; i++)
+    () {
+      final from = math.max(0, i - 1), to = math.min(v.length - 1, i + 1);
+      var sum = 0.0;
+      for (var j = from; j <= to; j++) {
+        sum += v[j];
+      }
+      return sum / (to - from + 1);
+    }(),
+];

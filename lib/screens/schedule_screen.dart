@@ -62,113 +62,115 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           final grades = _list(gradesQ.data?['result']);
           final average = asNum(((gradesQ.data?['meta'] as Map?)?['summary'] as Map?)?['average_score']);
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-            children: [
-              PageTitle(context.t('schedule.heading')),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(f.month(_date), style: TextStyle(fontSize: 14, color: c.muted)),
-                  ),
-                  if (!_same(_date, now))
-                    Pill(label: context.t('common.today'), selected: false, onTap: () => _go(now)),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: context.t('common.previous'),
-                    onPressed: () => _go(_date.subtract(const Duration(days: 7))),
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: context.t('common.next'),
-                    onPressed: () => _go(_date.add(const Duration(days: 7))),
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  for (var i = 0; i < 7; i++)
+          return PullToRefresh(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              children: [
+                PageTitle(context.t('schedule.heading')),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
                     Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.only(left: i == 0 ? 0 : 3, right: i == 6 ? 0 : 3),
-                        child: _DayChip(
-                          date: monday.add(Duration(days: i)),
-                          selected: _same(monday.add(Duration(days: i)), _date),
-                          today: _same(monday.add(Duration(days: i)), now),
-                          hasEvent: events.any((e) => _covers(e, monday.add(Duration(days: i)))),
-                          onTap: () => _go(monday.add(Duration(days: i))),
+                      child: Text(f.month(_date), style: TextStyle(fontSize: 14, color: c.muted)),
+                    ),
+                    if (!_same(_date, now))
+                      Pill(label: context.t('common.today'), selected: false, onTap: () => _go(now)),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: context.t('common.previous'),
+                      onPressed: () => _go(_date.subtract(const Duration(days: 7))),
+                      icon: const Icon(Icons.chevron_left),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: context.t('common.next'),
+                      onPressed: () => _go(_date.add(const Duration(days: 7))),
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    for (var i = 0; i < 7; i++)
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(left: i == 0 ? 0 : 3, right: i == 6 ? 0 : 3),
+                          child: _DayChip(
+                            date: monday.add(Duration(days: i)),
+                            selected: _same(monday.add(Duration(days: i)), _date),
+                            today: _same(monday.add(Duration(days: i)), now),
+                            hasEvent: events.any((e) => _covers(e, monday.add(Duration(days: i)))),
+                            onTap: () => _go(monday.add(Duration(days: i))),
+                          ),
                         ),
                       ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Query<Json>(
+                      cacheKey: 'ranking:${child.id}:${thisDay.substring(0, 7)}',
+                      load: () => api.ranking(child.id, iso(DateTime(now.year, now.month)), thisDay),
+                      builder: (context, q) {
+                        final points = asNum((q.data?['meta'] as Map?)?['current_student_points']);
+                        return Row(
+                          children: [
+                            const Icon(Icons.star_rounded, size: 20, color: Color(0xFFF59E0B)),
+                            const SizedBox(width: 4),
+                            Text(
+                              context.t('schedule.points', {'n': points == null ? '—' : fmtNum(points)}),
+                              style: TextStyle(fontSize: 13, color: c.muted),
+                            ),
+                          ],
+                        );
+                      },
                     ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Query<Json>(
-                    cacheKey: 'ranking:${child.id}:${thisDay.substring(0, 7)}',
-                    load: () => api.ranking(child.id, iso(DateTime(now.year, now.month)), thisDay),
-                    builder: (context, q) {
-                      final points = asNum((q.data?['meta'] as Map?)?['current_student_points']);
-                      return Row(
+                    const Spacer(),
+                    Text.rich(
+                      TextSpan(
+                        style: TextStyle(fontSize: 13, color: c.muted),
                         children: [
-                          const Icon(Icons.star_rounded, size: 20, color: Color(0xFFF59E0B)),
-                          const SizedBox(width: 4),
-                          Text(
-                            context.t('schedule.points', {'n': points == null ? '—' : fmtNum(points)}),
-                            style: TextStyle(fontSize: 13, color: c.muted),
+                          TextSpan(text: '${context.t('schedule.weekAverage')}: '),
+                          TextSpan(
+                            text: average == null ? '—' : '${average.round()}',
+                            style: TextStyle(fontWeight: FontWeight.w700, color: scoreColor(context, average)),
                           ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                HomeworkQuery(
+                  childId: child.id,
+                  builder: (context, homeworkQ) => QueryView<Json>(
+                    cacheKey: 'schedule:${child.id}:$day',
+                    load: () => api.schedule(child.id, day),
+                    isEmpty: (d) => _lessons(d).isEmpty,
+                    emptyText: context.t('schedule.empty'),
+                    builder: (context, data, _) {
+                      final lessons = _lessons(data)
+                        ..sort((a, b) => '${a['start_time']}'.compareTo('${b['start_time']}'));
+                      final scores = _scoresFor(day, grades);
+                      return Column(
+                        children: [
+                          for (final (i, l) in lessons.indexed)
+                            _TimelineRow(
+                              lesson: l,
+                              grade: l['lesson_type'] == 'text' ? null : _take(scores['${l['subject']}']),
+                              homework: lessonHomework(day, l, _list(homeworkQ.data?['result'])),
+                              first: i == 0,
+                              last: i == lessons.length - 1,
+                            ),
                         ],
                       );
                     },
                   ),
-                  const Spacer(),
-                  Text.rich(
-                    TextSpan(
-                      style: TextStyle(fontSize: 13, color: c.muted),
-                      children: [
-                        TextSpan(text: '${context.t('schedule.weekAverage')}: '),
-                        TextSpan(
-                          text: average == null ? '—' : '${average.round()}',
-                          style: TextStyle(fontWeight: FontWeight.w700, color: scoreColor(context, average)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              HomeworkQuery(
-                childId: child.id,
-                builder: (context, homeworkQ) => QueryView<Json>(
-                  cacheKey: 'schedule:${child.id}:$day',
-                  load: () => api.schedule(child.id, day),
-                  isEmpty: (d) => _lessons(d).isEmpty,
-                  emptyText: context.t('schedule.empty'),
-                  builder: (context, data, _) {
-                    final lessons = _lessons(data)
-                      ..sort((a, b) => '${a['start_time']}'.compareTo('${b['start_time']}'));
-                    final scores = _scoresFor(day, grades);
-                    return Column(
-                      children: [
-                        for (final (i, l) in lessons.indexed)
-                          _TimelineRow(
-                            lesson: l,
-                            grade: l['lesson_type'] == 'text' ? null : _take(scores['${l['subject']}']),
-                            homework: lessonHomework(day, l, _list(homeworkQ.data?['result'])),
-                            first: i == 0,
-                            last: i == lessons.length - 1,
-                          ),
-                      ],
-                    );
-                  },
                 ),
-              ),
-            ],
+              ],
+            ),
           );
         },
       ),
