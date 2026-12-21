@@ -65,7 +65,8 @@ const _devices = [
   _Device('ipad-13', Size(2064, 2752), 2, 24, 20, 12),
 ];
 
-const _languages = ['uz', 'ru', 'en'];
+// Uzbek only: the store listing's sample data (subjects, names) is in Uzbek.
+const _languages = ['uz'];
 final _frame = GlobalKey();
 
 Future<void> _loadFonts() async {
@@ -283,8 +284,9 @@ void main() {
     await initializeDateFormatting('ru');
     await initializeDateFormatting('en_US');
     await _loadFonts();
-    // The sample family's school is paid up, so no reminder banner.
+    // Good news only, and tuition paid, so no reminders or warnings.
     MockAdapter.paymentStates.clear();
+    MockAdapter.showcase = true;
   });
 
   for (final device in _devices) {

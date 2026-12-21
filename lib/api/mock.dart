@@ -15,6 +15,10 @@ class MockAdapter implements HttpClientAdapter {
   /// When today's turnstile saw the children leave; still inside if null.
   static String? leftToday;
 
+  /// Good news only, in Uzbek, for store screenshots: every lesson attended,
+  /// high grades, no lesson changes, points only earned, tuition paid.
+  static bool showcase = false;
+
   static const _openWhenLocked = [
     '/parent/auth/', '/parent/persons/accessible', '/parent/payment-status', '/parent/invoices', //
     '/parent/absences', '/parent/chat/', '/parent/notifications/device-token',
@@ -55,7 +59,18 @@ class MockAdapter implements HttpClientAdapter {
 String _d(int offset) => daysAhead(offset);
 int _weekday(String date) => DateTime.parse(date).weekday % 7; // Sunday = 0, like JS
 
-const _subjects = [
+List<(int, String, String)> get _subjects => MockAdapter.showcase ? _showcaseSubjects : _sampleSubjects;
+
+const _showcaseSubjects = [
+  (1, 'Matematika', 'Malika Karimova'),
+  (2, 'Fizika', 'Rustam Karimov'),
+  (3, 'Ingliz tili', 'Gulnora Tosheva'),
+  (4, 'Tarix', 'Dilnoza Yusupova'),
+  (5, 'Biologiya', 'Aziz Rahimov'),
+  (6, 'Adabiyot', 'Nodira Saidova'),
+];
+
+const _sampleSubjects = [
   (1, 'Mathematics', 'Jane Doe'),
   (2, 'Physics', 'Rustam Karimov'),
   (3, 'English', 'Emily Stone'),
@@ -65,7 +80,7 @@ const _subjects = [
 ];
 const _times = ['08:30', '09:25', '10:20', '11:25', '12:20', '13:40'];
 
-final _persons = [
+List<Map<String, dynamic>> get _persons => [
   {
     'id': 100,
     'la_id': 'DIS260001',
@@ -73,7 +88,8 @@ final _persons = [
     'picture': null,
     'groups': [
       {'student_id': 77, 'id': 14, 'join_date': '2026-09-01', 'leave_date': null, 'status': 'studying',
-        'name': 'Grade 7 - A', 'class_pair_compact': '7A', 'teacher_name': 'Jane Doe'},
+        'name': MockAdapter.showcase ? '7-A sinf' : 'Grade 7 - A', 'class_pair_compact': '7A',
+        'teacher_name': MockAdapter.showcase ? 'Malika Karimova' : 'Jane Doe'},
     ],
   },
   {
@@ -83,7 +99,7 @@ final _persons = [
     'picture': null,
     'groups': [
       {'student_id': 91, 'id': 5, 'join_date': '2026-09-01', 'leave_date': null, 'status': 'studying',
-        'name': 'Grade 3 - B', 'class_pair_compact': '3B', 'teacher_name': 'Nodira Saidova'},
+        'name': MockAdapter.showcase ? '3-B sinf' : 'Grade 3 - B', 'class_pair_compact': '3B', 'teacher_name': 'Nodira Saidova'},
     ],
   },
 ];
@@ -104,6 +120,7 @@ List<Map<String, dynamic>> _lessons(int personId, String date) {
           'start_time': '${_times[i]}:00', 'end_time': '$end:00',
           'subject_id': s.$1, 'subject': s.$2, 'teacher': s.$3, 'status': 'scheduled', 'substitution': null,
         };
+        if (MockAdapter.showcase) return lesson;
         if (personId == 100 && i == 2 && date == _d(0)) {
           lesson['status'] = 'substituted';
           lesson['substitution'] = {'type': 'cover', 'substitute_teacher': 'Aziz Rahimov', 'note': null};
@@ -130,7 +147,7 @@ Map<String, dynamic> _attendance(int personId, Map<String, dynamic> q) {
     if (_weekday(date) == 0) continue;
     var status = 'present';
     String? reason;
-    final n = (-offset + personId) % 17;
+    final n = MockAdapter.showcase ? 0 : (-offset + personId) % 17;
     if (n == 5) (status, reason) = ('late', 'Came after first period');
     if (n == 11) status = 'absent';
     if (n == 14) (status, reason) = ('excused', "Doctor's appointment");
@@ -148,9 +165,12 @@ Map<String, dynamic> _grades(int personId, Map<String, dynamic> q) {
     for (var i = 0; i < ls.length; i++) {
       final seed = (-offset * 7 + i * 13 + personId) % 23;
       // Grading v2: late deducts, five categories 20/10/30/20/20.
-      final parts = <int?>[0, seed % 4 == 0 ? 10 : 20, seed % 6 != 0 ? 10 : 5, 15 + seed % 16, 8 + seed % 13, seed % 5 != 0 ? 15 : null];
-      final low = seed == 9;
-      final status = switch (seed) { 4 || 15 => 'late', 11 => 'absent', 19 => 'excused', _ => 'present' };
+      final good = MockAdapter.showcase;
+      final parts = good
+          ? <int?>[0, 20, 10, 24 + seed % 7, 16 + seed % 5, 15 + seed % 6]
+          : <int?>[0, seed % 4 == 0 ? 10 : 20, seed % 6 != 0 ? 10 : 5, 15 + seed % 16, 8 + seed % 13, seed % 5 != 0 ? 15 : null];
+      final low = !good && seed == 9;
+      final status = good ? 'present' : switch (seed) { 4 || 15 => 'late', 11 => 'absent', 19 => 'excused', _ => 'present' };
       final away = status == 'absent' || status == 'excused';
       // Lessons over two weeks old were graded before v2: attendance is a
       // category of 20 (16 when late), homework one number out of 20.
@@ -203,11 +223,31 @@ List<Map<String, dynamic>> _pointRows(int personId) => [
         {
           'id': 900 + i, 'person_id': personId, 'subject_id': _subjects[i % 6].$1,
           'subject_name': _subjects[i % 6].$2, 'teacher_name': _subjects[i % 6].$3,
-          'points': i % 9 == 4 ? -2 : 1 + i % 5,
-          'reason': ['Homework', 'Active in class', 'Olympiad', null][i % 4],
+          'points': i % 9 == 4 && !MockAdapter.showcase ? -2 : 1 + i % 5,
+          'reason': (MockAdapter.showcase
+              ? ['Uy vazifasi', 'Darsda faol', 'Olimpiada', null]
+              : ['Homework', 'Active in class', 'Olympiad', null])[i % 4],
           'date': _d(-i * 2),
         },
     ];
+
+const _sampleDollars = [
+  ('spent', -5, 'Daftar'),
+  ('behavior', 2, 'Boshqalarga yordam berdi'),
+  ('grades', 4.2, null),
+  ('behavior', -2, 'Maktab qoidasini buzdi'),
+  ('point', 0.5, 'Mathematics · Olympiad'),
+  ('grades', 36.84, '02.09–07.10'),
+];
+
+const _showcaseDollars = [
+  ('grades', 4.2, null),
+  ('behavior', 2, 'Boshqalarga yordam berdi'),
+  ('point', 1.5, 'Matematika · Olimpiada'),
+  ('behavior', 1, 'Sinf tadbirini tashkil qildi'),
+  ('grades', 3.8, null),
+  ('grades', 24.04, '02.09–07.10'),
+];
 
 const _classmates = ['Akmal Ergashev', 'Vali Aliyev', 'Zarina Tosheva', 'Bobur Nazarov', 'Sevara Islomova'];
 
@@ -412,14 +452,7 @@ Map<String, dynamic>? _route(String method, String url, Map<String, dynamic> q, 
       'ok': true,
       'meta': {'balance_dollars': 36.54, 'total': 6},
       'result': [
-        for (final (i, (kind, dollars, text)) in const [
-          ('spent', -5, 'Daftar'),
-          ('behavior', 2, 'Boshqalarga yordam berdi'),
-          ('grades', 4.2, null),
-          ('behavior', -2, 'Maktab qoidasini buzdi'),
-          ('point', 0.5, 'Mathematics · Olympiad'),
-          ('grades', 36.84, '02.09–07.10'),
-        ].indexed)
+        for (final (i, (kind, dollars, text)) in (MockAdapter.showcase ? _showcaseDollars : _sampleDollars).indexed)
           {'id': i, 'kind': kind, 'dollars': dollars, 'date': _d(-i * 3), 'text': text},
       ],
     };
@@ -439,7 +472,7 @@ Map<String, dynamic>? _route(String method, String url, Map<String, dynamic> q, 
   if (url == '/parent/ranking') {
     final all = _ranked([
       for (var i = 0; i < _classmates.length; i++) {'person_id': 500 + i, 'la_id': 'DIS26010$i', 'full_name': _classmates[i], 'total_points': 31 - i * 6},
-      {'person_id': personId, 'full_name': me?['full_name'], 'total_points': 22, 'is_current_student': true},
+      {'person_id': personId, 'full_name': me?['full_name'], 'total_points': MockAdapter.showcase ? 38 : 22, 'is_current_student': true},
     ], 'total_points');
     final mine = all.firstWhere((r) => r['is_current_student'] == true);
     return {
@@ -523,6 +556,16 @@ Map<String, dynamic>? _route(String method, String url, Map<String, dynamic> q, 
           'id': id, 'date': _d(day), 'amount': amount, 'method': method, 'is_refund': amount < 0,
           'received_at': '${_d(day)}T05:14:09.000Z',
         };
+    if (MockAdapter.showcase) {
+      return {
+        'ok': true, 'enabled': true, 'meta': {'total': 3, 'left': 0},
+        'result': [
+          invoice(0, {'payments': [payment(3005, -18, 2500000, 'card')]}),
+          invoice(1, {'payments': [payment(3002, -48, 2500000, 'card')]}),
+          invoice(2, {'payments': [payment(3001, -78, 2500000, 'card')]}),
+        ],
+      };
+    }
     return {
       'ok': true, 'enabled': true, 'meta': {'total': 5, 'left': 3750000},
       'result': [
