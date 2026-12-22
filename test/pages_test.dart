@@ -347,7 +347,8 @@ void main() {
     expect(menu, findsOneWidget);
     final late = find.textContaining('1 250 000');
     expect(tester.getTopLeft(menu).dy, greaterThan(tester.getTopLeft(late.first).dy));
-    await tester.ensureVisible(menu);
+    await Scrollable.ensureVisible(tester.element(menu), alignment: 0.5);
+    await wait(tester, 1);
     await tester.tap(menu);
     await wait(tester, 2);
     expect(find.text(tr('en', 'menu.title')), findsOneWidget);
@@ -464,6 +465,8 @@ void main() {
       await tap(card);
       expect(find.text('Valiyev Ali Olimovich'), findsOneWidget);
       expect(find.text('3002', skipOffstage: false), findsOneWidget);
+      expect(find.text('Karimova Dilnoza', skipOffstage: false), findsOneWidget);
+      expect(find.text('Oʻqish uchun, karta orqali', skipOffstage: false), findsOneWidget);
       await scroll(tester);
       await close(tester);
 

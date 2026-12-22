@@ -521,7 +521,8 @@ Map<String, dynamic>? _route(String method, String url, Map<String, dynamic> q, 
 
     Map<String, dynamic> payment(int id, int day, int amount, String method) => {
           'id': id, 'date': _d(day), 'amount': amount, 'method': method, 'is_refund': amount < 0,
-          'received_at': '${_d(day)}T05:14:09.000Z',
+          'received_at': '${_d(day)}T05:14:09.000Z', 'received_by': 'Karimova Dilnoza',
+          'comment': id == 3002 ? 'Oʻqish uchun, karta orqali' : null,
         };
     return {
       'ok': true, 'enabled': true, 'meta': {'total': 5, 'left': 3750000},

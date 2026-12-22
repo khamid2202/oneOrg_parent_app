@@ -292,6 +292,9 @@ class ReceiptScreen extends StatelessWidget {
     final refund = payment['is_refund'] == true;
     final received = DateTime.tryParse('${payment['received_at'] ?? ''}')?.toLocal();
     final amount = '${refund ? '−' : ''}${money(context, payment['amount'])}';
+    String? text(Object? v) => v == null || '$v'.trim().isEmpty ? null : '$v'.trim();
+    final receivedBy = text(payment['received_by']);
+    final comment = text(payment['comment']);
     return SubPage(
       title: context.t('tuition.receipt'),
       subtitle: child.shortName,
@@ -335,7 +338,14 @@ class ReceiptScreen extends StatelessWidget {
                     label: context.t('tuition.recorded'),
                     value: '${f.dayYear(received)}, ${DateFormat('HH:mm').format(received)}',
                   ),
+                if (receivedBy != null) LabelValue(label: context.t('tuition.receivedBy'), value: receivedBy),
                 LabelValue(label: context.t('tuition.number'), value: '${payment['id']}'),
+                if (comment != null) ...[
+                  const SizedBox(height: 8),
+                  Text(context.t('tuition.comment'), style: TextStyle(fontSize: 14, color: context.c.muted)),
+                  const SizedBox(height: 2),
+                  Text(comment, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                ],
               ],
             ),
           ),
