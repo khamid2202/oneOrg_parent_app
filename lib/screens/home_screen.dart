@@ -16,6 +16,7 @@ import '../widgets/states.dart';
 import '../widgets/theme.dart';
 import 'attendance_screen.dart';
 import 'dashboard.dart';
+import 'gate_screen.dart';
 import 'grades_screen.dart';
 import 'homework_screen.dart';
 import 'menu_screen.dart';
@@ -208,38 +209,56 @@ class _TodayCard extends StatelessWidget {
     }
     final about = [child.className, child.teacherName].where((s) => s.isNotEmpty).join(' · ');
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(color: kHeroFill, borderRadius: BorderRadius.circular(20)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            about.isEmpty ? context.t('children.notEnrolled') : about,
-            style: const TextStyle(fontSize: 13, color: soft),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            headline,
-            style: const TextStyle(fontSize: 24, height: 1.2, fontWeight: FontWeight.w700, color: Colors.white),
-          ),
-          if (reason != null && '$reason'.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text('$reason', style: const TextStyle(fontSize: 14, color: soft)),
-          ],
-          if (gate != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                gateLine(context, gate),
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white),
+    // Tapping it opens every day's in and out.
+    return Material(
+      color: kHeroFill,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => openPage(context, const GateScreen()),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                about.isEmpty ? context.t('children.notEnrolled') : about,
+                style: const TextStyle(fontSize: 13, color: soft),
               ),
-            ),
-          if (progress != null && !(free && status == null)) ...[
-            const SizedBox(height: 6),
-            Text(context.t(progress.key, progress.values), style: const TextStyle(fontSize: 14, color: Colors.white)),
-          ],
-        ],
+              const SizedBox(height: 6),
+              Text(
+                headline,
+                style: const TextStyle(fontSize: 24, height: 1.2, fontWeight: FontWeight.w700, color: Colors.white),
+              ),
+              if (reason != null && '$reason'.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text('$reason', style: const TextStyle(fontSize: 14, color: soft)),
+              ],
+              if (gate != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          gateLine(context, gate),
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white),
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right, size: 18, color: Colors.white),
+                    ],
+                  ),
+                ),
+              if (progress != null && !(free && status == null)) ...[
+                const SizedBox(height: 6),
+                Text(
+                  context.t(progress.key, progress.values),
+                  style: const TextStyle(fontSize: 14, color: Colors.white),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

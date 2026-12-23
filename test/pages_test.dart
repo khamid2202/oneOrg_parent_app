@@ -13,6 +13,7 @@ import 'package:oneorg_parents/api/parent_api.dart';
 import 'package:oneorg_parents/api/storage.dart';
 import 'package:oneorg_parents/l10n/l10n.dart';
 import 'package:oneorg_parents/main.dart';
+import 'package:oneorg_parents/screens/gate_screen.dart';
 import 'package:oneorg_parents/screens/menu_screen.dart';
 import 'package:oneorg_parents/screens/more_screens.dart';
 import 'package:oneorg_parents/screens/shell.dart';
@@ -340,6 +341,41 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
+  testWidgets('more opens every entry and exit, a month at a time', (tester) async {
+    await start(tester, 'en');
+    await wait(tester, 3);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tr('en', 'nav.more'))));
+    await wait(tester, 2);
+    await tester.tap(find.text(tr('en', 'gate.title')));
+    await wait(tester, 2);
+    expect(find.byType(GateScreen), findsOneWidget);
+    expect(find.text(tr('en', 'common.today')), findsOneWidget);
+    expect(find.byType(GateDayRow), findsWidgets);
+    // A day he went out at lunch and came back has four passes.
+    final now = DateTime.now();
+    final wednesday = [
+      for (var d = 1; d <= now.day; d++)
+        if (DateTime(now.year, now.month, d).weekday == DateTime.wednesday && d != now.day) d,
+    ];
+    if (wednesday.isNotEmpty) expect(find.text('12:35', skipOffstage: false), findsWidgets);
+    await tester.tap(find.byTooltip(tr('en', 'common.previous')));
+    await wait(tester, 2);
+    expect(find.text(Fmt('en').month(DateTime(now.year, now.month - 1))), findsOneWidget);
+    expect(find.text(tr('en', 'common.today')), findsNothing);
+    expect(find.byType(GateDayRow), findsWidgets);
+
+    // Home's "In at 08:12" card opens the same page.
+    await tester.pageBack();
+    await wait(tester, 1);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tr('en', 'nav.home'))));
+    await wait(tester, 2);
+    await tester.tap(find.textContaining(tr('en', 'gate.arrived', {'time': '08:12'})));
+    await wait(tester, 2);
+    expect(find.byType(GateScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets("home has today's menu after the payment, and it opens the week's menu", (tester) async {
     await start(tester, 'en');
     await wait(tester, 3);
@@ -408,7 +444,8 @@ void main() {
     await wait(tester, 3);
     await tester.tap(find.text('More'));
     await wait(tester, 1);
-    await tester.ensureVisible(find.text('Report an absence'));
+    await tester.scrollUntilVisible(find.text('Report an absence'), 100,
+        scrollable: find.byType(Scrollable).hitTestable().first);
     await tester.tap(find.text('Report an absence'));
     await wait(tester);
     Future<void> tap(Finder f) async {

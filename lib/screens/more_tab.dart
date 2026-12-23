@@ -10,6 +10,7 @@ import '../widgets/query.dart';
 import '../widgets/theme.dart';
 import 'absence_screen.dart';
 import 'attendance_screen.dart';
+import 'gate_screen.dart';
 import 'homework_screen.dart';
 import 'menu_screen.dart';
 import 'more_screens.dart';
@@ -38,6 +39,7 @@ class MoreTab extends StatelessWidget {
               PanelList(
                 children: [
                   _Row(Icons.event_available_outlined, 'nav.attendance', () => const AttendanceScreen()),
+                  _Row(Icons.door_front_door_outlined, 'gate.title', () => const GateScreen()),
                   _Row(Icons.menu_book_outlined, 'homework.title', () => const HomeworkScreen()),
                   _Row(Icons.restaurant_menu_outlined, 'menu.title', () => const MenuScreen()),
                   _Row(Icons.insights_outlined, 'summary.title', () => const SummaryScreen()),
