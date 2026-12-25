@@ -26,7 +26,7 @@ import 'summary_screen.dart';
 typedef Json = Map<String, dynamic>;
 
 /// Shown in Settings; keep in step with `version:` in pubspec.yaml.
-const kAppVersion = '1.2.7';
+const kAppVersion = '1.2.8';
 
 List<Json> _list(Object? v) => (v as List? ?? const []).cast<Json>();
 
@@ -38,9 +38,12 @@ class PointsScreen extends StatefulWidget {
   State<PointsScreen> createState() => _PointsScreenState();
 }
 
+/// Dollar rows on the Points page's first load; Home asks for the same page.
+const kPointsPage = 30;
+
 class _PointsScreenState extends State<PointsScreen> {
   String _tab = 'history';
-  int _limit = 30;
+  int _limit = kPointsPage;
 
   /// Kept on screen while more rows load.
   Json? _dollars;

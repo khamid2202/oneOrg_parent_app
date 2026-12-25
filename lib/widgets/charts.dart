@@ -394,6 +394,7 @@ class HeroChartCard extends StatelessWidget {
     this.labelEvery = 1,
     this.changeSuffix = '',
     this.onTap,
+    this.chart = true,
   });
 
   final String title, unit, currentLabel, previousLabel, changeLabel, changeSuffix;
@@ -405,6 +406,10 @@ class HeroChartCard extends StatelessWidget {
   final int? todayIndex;
   final int labelEvery;
   final VoidCallback? onTap;
+
+  /// False keeps only the number, badge and change: over 30 days a bar a day
+  /// beside the previous 30 is too dense to read (the per-day chart below has it).
+  final bool chart;
 
   @override
   Widget build(BuildContext context) {
@@ -482,28 +487,31 @@ class HeroChartCard extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(note!, style: TextStyle(fontSize: 12, color: white.withValues(alpha: 0.8))),
                 ),
-              const SizedBox(height: 10),
-              if (cur != null && prev != null)
-                WeekBarChart(
-                  current: cur,
-                  previous: prev,
-                  labels: labels,
-                  todayIndex: todayIndex,
-                  labelEvery: labelEvery,
-                  ink: white,
-                  unit: unit == '%' ? '%' : '',
-                )
-              else
-                const SizedBox(height: 150),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 16,
-                runSpacing: 4,
-                children: [
-                  _Legend(label: currentLabel),
-                  _Legend(label: previousLabel, pale: true),
-                ],
-              ),
+              if (chart) ...[
+                const SizedBox(height: 10),
+                if (cur != null && prev != null)
+                  WeekBarChart(
+                    current: cur,
+                    previous: prev,
+                    labels: labels,
+                    todayIndex: todayIndex,
+                    labelEvery: labelEvery,
+                    ink: white,
+                    unit: unit == '%' ? '%' : '',
+                  )
+                else
+                  const SizedBox(height: 150),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 4,
+                  children: [
+                    _Legend(label: currentLabel),
+                    _Legend(label: previousLabel, pale: true),
+                  ],
+                ),
+              ] else
+                const SizedBox(height: 6),
             ],
           ),
         ),

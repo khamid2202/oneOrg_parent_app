@@ -13,6 +13,7 @@ import 'package:oneorg_parents/api/parent_api.dart';
 import 'package:oneorg_parents/api/storage.dart';
 import 'package:oneorg_parents/l10n/l10n.dart';
 import 'package:oneorg_parents/main.dart';
+import 'package:oneorg_parents/screens/attendance_screen.dart';
 import 'package:oneorg_parents/screens/gate_screen.dart';
 import 'package:oneorg_parents/screens/menu_screen.dart';
 import 'package:oneorg_parents/screens/more_screens.dart';
@@ -404,6 +405,56 @@ void main() {
     await tester.tap(find.text(tr('en', 'grades.period.thisWeek')));
     await wait(tester, 2);
     expect(find.byType(ScoreLineChart), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('home shows the Dombit dollars the points page leads with', (tester) async {
+    await start(tester, 'en');
+    await wait(tester, 3);
+    final row = find.text(tr('en', 'points.reward'));
+    await tester.scrollUntilVisible(row, 100, scrollable: find.byType(Scrollable).hitTestable().first);
+    await wait(tester, 1);
+    expect(find.text(r'$36.54'), findsOneWidget);
+    expect(find.text(tr('en', 'home.pointsMonth')), findsNothing);
+    await tester.tap(row);
+    await wait(tester, 2);
+    expect(find.text(tr('en', 'nav.points')), findsOneWidget);
+    expect(find.text(r'$36.54'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('30 days of attendance keeps the rate but drops the dense day bars', (tester) async {
+    // Tall enough that the rate card under the gate panel is built.
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // Sixty days of lessons is a big reply that dio decodes on another
+    // isolate, so give it real time as well as fake time.
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+        await wait(tester, 1);
+      }
+    }
+
+    final bars = find.descendant(of: find.byType(AttendanceScreen), matching: find.byType(WeekBarChart));
+    await start(tester, 'en');
+    await wait(tester, 3);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tr('en', 'nav.more'))));
+    await wait(tester, 1);
+    await tester.tap(find.widgetWithText(ListTile, tr('en', 'nav.attendance')));
+    await settle();
+    expect(bars, findsOneWidget);
+    await tester.tap(find.text(tr('en', 'grades.period.days30')));
+    await settle();
+    expect(bars, findsNothing);
+    expect(find.text(tr('en', 'attendance.rate')), findsOneWidget);
+    expect(find.text(tr('en', 'attendance.prev.days30')), findsNothing);
+    await tester.tap(find.text(tr('en', 'grades.period.lastWeek')));
+    await wait(tester, 2);
+    expect(bars, findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 10));
   });

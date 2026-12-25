@@ -594,8 +594,8 @@ class _Links extends StatelessWidget {
     final api = context.read<ParentApi>();
     final id = child.id;
     final day = today();
-    final now = DateTime.now();
-    final f = Fmt(context.lang);
+    final lang = context.lang;
+    final f = Fmt(lang);
     String pending(Snap<Json> s) => s.loading ? '…' : '—';
     final attend = stats?.attendNow;
 
@@ -611,20 +611,17 @@ class _Links extends StatelessWidget {
           onTap: () => push(const AttendanceScreen()),
         ),
         Query<Json>(
-          cacheKey: 'ranking:$id:${day.substring(0, 7)}',
-          load: () => api.ranking(id, iso(DateTime(now.year, now.month)), day),
+          // The Points page's own first page, so opening it is instant. Its
+          // headline is the Dombit dollars, so this row shows them too: the
+          // class ranking counts only lesson points and was often 0 here.
+          cacheKey: 'dollars:$id:$lang:$kPointsPage',
+          load: () => api.dollars(id, lang, kPointsPage),
           builder: (context, q) {
-            final meta = q.data?['meta'] as Map?;
-            final points = asNum(meta?['current_student_points']) ?? 0;
-            final rank = meta?['current_student_rank'];
+            final balance = asNum((q.data?['meta'] as Map?)?['balance_dollars']);
             return _LinkRow(
-              icon: Icons.emoji_events_outlined,
-              label: context.t('home.pointsMonth'),
-              value: meta != null ? fmtNum(points) : pending(q),
-              // With no points the whole class ties for 1st; say nothing.
-              hint: rank != null && points > 0
-                  ? context.t('home.rank', {'rank': rank, 'total': meta?['total_students']})
-                  : null,
+              icon: Icons.redeem_outlined,
+              label: context.t('points.reward'),
+              value: balance != null ? rewardMoney(balance) : pending(q),
               onTap: () => push(const PointsScreen()),
             );
           },
