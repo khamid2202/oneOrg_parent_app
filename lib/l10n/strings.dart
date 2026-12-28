@@ -381,6 +381,8 @@ const Map<String, Map<String, String>> kStrings = {
     'notify.grade': 'Dars baholari',
     'notify.exam': 'Imtihon natijalari',
     'settings.version': 'Versiya {{version}}',
+    'settings.privacy': 'Maxfiylik siyosati',
+    'settings.linkFailed': 'Sahifani ochib boʻlmadi.',
   },
   'ru': {
     'nav.messages': 'Сообщения',
@@ -761,6 +763,8 @@ const Map<String, Map<String, String>> kStrings = {
     'notify.grade': 'Оценки за уроки',
     'notify.exam': 'Результаты экзаменов',
     'settings.version': 'Версия {{version}}',
+    'settings.privacy': 'Политика конфиденциальности',
+    'settings.linkFailed': 'Не удалось открыть страницу.',
   },
   'en': {
     'nav.messages': 'Messages',
@@ -1141,5 +1145,7 @@ const Map<String, Map<String, String>> kStrings = {
     'notify.grade': 'Lesson grades',
     'notify.exam': 'Exam results',
     'settings.version': 'Version {{version}}',
+    'settings.privacy': 'Privacy policy',
+    'settings.linkFailed': "Couldn't open the page.",
   },
 };

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api_client.dart';
 import '../api/parent_api.dart';
@@ -13,6 +14,7 @@ import '../state/push.dart';
 import '../state/query_cache.dart';
 import '../state/settings.dart';
 import '../util/dates.dart';
+import '../util/links.dart';
 import '../util/notices.dart';
 import '../widgets/common.dart';
 import '../widgets/query.dart';
@@ -1657,6 +1659,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
+        const SizedBox(height: 20),
+        PanelList(
+          children: [
+            Material(
+              color: Colors.transparent,
+              child: ListTile(
+                onTap: () => _openPrivacyPolicy(context),
+                leading: Icon(Icons.privacy_tip_outlined, size: 20, color: c.muted),
+                title: Text(context.t('settings.privacy'), style: const TextStyle(fontSize: 15)),
+                trailing: Icon(Icons.open_in_new, size: 18, color: c.muted),
+                dense: true,
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 24),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(foregroundColor: dark ? const Color(0xFFFB7185) : const Color(0xFFE11D48)),
@@ -1674,6 +1691,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     return SubPage(title: context.t('nav.settings'), child: list);
   }
+}
+
+/// Opens the privacy policy in the browser; Apple wants it reachable in the app.
+Future<void> _openPrivacyPolicy(BuildContext context) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final failed = context.t('settings.linkFailed');
+  final ok = await launchUrl(Uri.parse(kPrivacyPolicyUrl), mode: LaunchMode.externalApplication)
+      .catchError((_) => false);
+  if (!ok) messenger.showSnackBar(SnackBar(content: Text(failed)));
 }
 
 /// The fingerprint or face lock. Greyed out on a phone without a screen lock.
