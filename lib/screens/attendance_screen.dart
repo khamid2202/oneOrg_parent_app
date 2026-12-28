@@ -265,6 +265,7 @@ class _Body extends StatelessWidget {
           previousLabel: context.t('attendance.prev.${range.period.name}'),
           changeLabel: context.t(changeKey),
           changeSuffix: '%',
+          chart: range.weekly,
         ),
         const SizedBox(height: 12),
         Row(children: [card('present'), const SizedBox(width: 12), card('late')]),
@@ -538,10 +539,7 @@ class AttendanceDetailScreen extends StatelessWidget {
                       for (final e in subjects)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: c.surface,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
+                          decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(20)),
                           child: Text.rich(
                             TextSpan(
                               children: [

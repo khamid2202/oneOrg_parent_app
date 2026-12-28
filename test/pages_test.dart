@@ -13,6 +13,8 @@ import 'package:oneorg_parents/api/parent_api.dart';
 import 'package:oneorg_parents/api/storage.dart';
 import 'package:oneorg_parents/l10n/l10n.dart';
 import 'package:oneorg_parents/main.dart';
+import 'package:oneorg_parents/screens/attendance_screen.dart';
+import 'package:oneorg_parents/screens/gate_screen.dart';
 import 'package:oneorg_parents/screens/menu_screen.dart';
 import 'package:oneorg_parents/screens/more_screens.dart';
 import 'package:oneorg_parents/screens/shell.dart';
@@ -340,6 +342,41 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
+  testWidgets('more opens every entry and exit, a month at a time', (tester) async {
+    await start(tester, 'en');
+    await wait(tester, 3);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tr('en', 'nav.more'))));
+    await wait(tester, 2);
+    await tester.tap(find.text(tr('en', 'gate.title')));
+    await wait(tester, 2);
+    expect(find.byType(GateScreen), findsOneWidget);
+    expect(find.text(tr('en', 'common.today')), findsOneWidget);
+    expect(find.byType(GateDayRow), findsWidgets);
+    // A day he went out at lunch and came back has four passes.
+    final now = DateTime.now();
+    final wednesday = [
+      for (var d = 1; d <= now.day; d++)
+        if (DateTime(now.year, now.month, d).weekday == DateTime.wednesday && d != now.day) d,
+    ];
+    if (wednesday.isNotEmpty) expect(find.text('12:35', skipOffstage: false), findsWidgets);
+    await tester.tap(find.byTooltip(tr('en', 'common.previous')));
+    await wait(tester, 2);
+    expect(find.text(Fmt('en').month(DateTime(now.year, now.month - 1))), findsOneWidget);
+    expect(find.text(tr('en', 'common.today')), findsNothing);
+    expect(find.byType(GateDayRow), findsWidgets);
+
+    // Home's "In at 08:12" card opens the same page.
+    await tester.pageBack();
+    await wait(tester, 1);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tr('en', 'nav.home'))));
+    await wait(tester, 2);
+    await tester.tap(find.textContaining(tr('en', 'gate.arrived', {'time': '08:12'})));
+    await wait(tester, 2);
+    expect(find.byType(GateScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets("home has today's menu after the payment, and it opens the week's menu", (tester) async {
     await start(tester, 'en');
     await wait(tester, 3);
@@ -347,7 +384,8 @@ void main() {
     expect(menu, findsOneWidget);
     final late = find.textContaining('1 250 000');
     expect(tester.getTopLeft(menu).dy, greaterThan(tester.getTopLeft(late.first).dy));
-    await tester.ensureVisible(menu);
+    await Scrollable.ensureVisible(tester.element(menu), alignment: 0.5);
+    await wait(tester, 1);
     await tester.tap(menu);
     await wait(tester, 2);
     expect(find.text(tr('en', 'menu.title')), findsOneWidget);
@@ -367,6 +405,56 @@ void main() {
     await tester.tap(find.text(tr('en', 'grades.period.thisWeek')));
     await wait(tester, 2);
     expect(find.byType(ScoreLineChart), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('home shows the Dombit dollars the points page leads with', (tester) async {
+    await start(tester, 'en');
+    await wait(tester, 3);
+    final row = find.text(tr('en', 'points.reward'));
+    await tester.scrollUntilVisible(row, 100, scrollable: find.byType(Scrollable).hitTestable().first);
+    await wait(tester, 1);
+    expect(find.text(r'$36.54'), findsOneWidget);
+    expect(find.text(tr('en', 'home.pointsMonth')), findsNothing);
+    await tester.tap(row);
+    await wait(tester, 2);
+    expect(find.text(tr('en', 'nav.points')), findsOneWidget);
+    expect(find.text(r'$36.54'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('30 days of attendance keeps the rate but drops the dense day bars', (tester) async {
+    // Tall enough that the rate card under the gate panel is built.
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // Sixty days of lessons is a big reply that dio decodes on another
+    // isolate, so give it real time as well as fake time.
+    Future<void> settle() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+        await wait(tester, 1);
+      }
+    }
+
+    final bars = find.descendant(of: find.byType(AttendanceScreen), matching: find.byType(WeekBarChart));
+    await start(tester, 'en');
+    await wait(tester, 3);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(tr('en', 'nav.more'))));
+    await wait(tester, 1);
+    await tester.tap(find.widgetWithText(ListTile, tr('en', 'nav.attendance')));
+    await settle();
+    expect(bars, findsOneWidget);
+    await tester.tap(find.text(tr('en', 'grades.period.days30')));
+    await settle();
+    expect(bars, findsNothing);
+    expect(find.text(tr('en', 'attendance.rate')), findsOneWidget);
+    expect(find.text(tr('en', 'attendance.prev.days30')), findsNothing);
+    await tester.tap(find.text(tr('en', 'grades.period.lastWeek')));
+    await wait(tester, 2);
+    expect(bars, findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 10));
   });
@@ -407,7 +495,8 @@ void main() {
     await wait(tester, 3);
     await tester.tap(find.text('More'));
     await wait(tester, 1);
-    await tester.ensureVisible(find.text('Report an absence'));
+    await tester.scrollUntilVisible(find.text('Report an absence'), 100,
+        scrollable: find.byType(Scrollable).hitTestable().first);
     await tester.tap(find.text('Report an absence'));
     await wait(tester);
     Future<void> tap(Finder f) async {
@@ -464,6 +553,8 @@ void main() {
       await tap(card);
       expect(find.text('Valiyev Ali Olimovich'), findsOneWidget);
       expect(find.text('3002', skipOffstage: false), findsOneWidget);
+      expect(find.text('Karimova Dilnoza', skipOffstage: false), findsOneWidget);
+      expect(find.text('Oʻqish uchun, karta orqali', skipOffstage: false), findsOneWidget);
       await scroll(tester);
       await close(tester);
 

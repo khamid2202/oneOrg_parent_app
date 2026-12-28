@@ -415,15 +415,29 @@ List<Map<String, dynamic>> _homework(int personId, Map<String, dynamic> q) => [
         },
     ];
 
-List<Map<String, dynamic>> _gate(Map<String, dynamic> q) => [
-      for (var o = 0; o > -7; o--)
-        if (_weekday(_d(o)) != 0 && _d(o).compareTo('${q['from']}') >= 0)
-          {
-            'date': _d(o), 'arrived_at': '08:${(12 - o * 3).toString().padLeft(2, '0')}',
-            'left_at': o == 0 ? MockAdapter.leftToday : '15:${(40 + o).toString()}',
-            'inside': o == 0 && MockAdapter.leftToday == null, 'passes': <Object>[],
-          },
-    ];
+/// School days from `from` to `to`, newest first. Today Ali may still be
+/// inside; on Wednesdays he goes out at lunch and comes back.
+List<Map<String, dynamic>> _gate(Map<String, dynamic> q) {
+  final from = DateTime.parse('${q['from'] ?? _d(-6)}');
+  final to = DateTime.parse('${q['to'] ?? _d(0)}');
+  final days = <Map<String, dynamic>>[];
+  for (var d = to; !d.isBefore(from); d = d.subtract(const Duration(days: 1))) {
+    final date = iso(d);
+    final o = d.difference(DateTime.parse(_d(0))).inDays;
+    if (_weekday(date) == 0 || date.compareTo(_d(0)) > 0) continue;
+    final arrived = '08:${(12 + (o.abs() * 3) % 40).toString().padLeft(2, '0')}';
+    final left = o == 0 ? MockAdapter.leftToday : '15:${(40 + o.abs() % 19).toString()}';
+    days.add({
+      'date': date, 'arrived_at': arrived, 'left_at': left, 'inside': left == null,
+      'passes': [
+        {'door': 'entrance', 'time': arrived},
+        if (d.weekday == DateTime.wednesday) ...[{'door': 'exit', 'time': '12:35'}, {'door': 'entrance', 'time': '13:10'}],
+        if (left != null) {'door': 'exit', 'time': left},
+      ],
+    });
+  }
+  return days;
+}
 
 final _absences = <Map<String, dynamic>>[
   {'id': 1, 'start_date': _d(-12), 'end_date': _d(-11), 'reason': 'sick', 'note': 'Isitmasi bor', 'reporter_name': 'Olim Valiyev',
@@ -554,7 +568,8 @@ Map<String, dynamic>? _route(String method, String url, Map<String, dynamic> q, 
 
     Map<String, dynamic> payment(int id, int day, int amount, String method) => {
           'id': id, 'date': _d(day), 'amount': amount, 'method': method, 'is_refund': amount < 0,
-          'received_at': '${_d(day)}T05:14:09.000Z',
+          'received_at': '${_d(day)}T05:14:09.000Z', 'received_by': 'Karimova Dilnoza',
+          'comment': id == 3002 ? 'Oʻqish uchun, karta orqali' : null,
         };
     if (MockAdapter.showcase) {
       return {

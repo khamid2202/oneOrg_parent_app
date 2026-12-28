@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../api/parent_api.dart';
 import '../l10n/l10n.dart';
+import '../screens/gate_screen.dart';
 import '../util/dates.dart';
 import 'common.dart';
 import 'query.dart';
@@ -57,7 +58,14 @@ class GatePanel extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SectionTitle(context.t('gate.title')),
+                SectionTitle(
+                  context.t('gate.title'),
+                  trailing: InkWell(
+                    onTap: () => openPage(context, const GateScreen()),
+                    child: Text(context.t('home.all'),
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.c.accent)),
+                  ),
+                ),
                 Panel(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   child: Column(
